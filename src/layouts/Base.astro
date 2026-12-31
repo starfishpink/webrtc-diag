@@ -1,0 +1,100 @@
+---
+import '../styles/global.css';
+import { uiStrings } from '../i18n/ui';
+import type { Locale } from '../lib/normalize/types';
+import { withBase } from '../lib/url';
+
+interface Props {
+  locale?: Locale;
+  title: string;
+  description: string;
+  noindex?: boolean;
+  /** App-relative canonical path without the base path, e.g. `/` or `/zh/`. */
+  canonicalPath?: string;
+  /** App-relative paths of the same page in both languages, for hreflang. */
+  alternates?: { en: string; zh: string };
+  /** App-relative path of this page in the other language. */
+  switchPath?: string;
+}
+
+const {
+  locale = 'en',
+  title,
+  description,
+  noindex = false,
+  canonicalPath,
+  alternates,
+  switchPath,
+} = Astro.props;
+const t = uiStrings(locale).site;
+const home = withBase(locale === 'zh' ? '/zh/' : '/');
+const absolute = (path: string) => (Astro.site ? new URL(withBase(path), Astro.site).href : withBase(path));
+const canonical = canonicalPath ? absolute(canonicalPath) : undefined;
+const otherLocale: Locale = locale === 'zh' ? 'en' : 'zh';
+const switchHref = withBase(switchPath ?? (locale === 'zh' ? '/' : '/zh/'));
+// Label in the current UI language: "中文" on the English page, "English" on the Chinese page.
+const switchLabel = t.switchTo;
+---
+
+<!doctype html>
+<html lang={locale === 'zh' ? 'zh-CN' : 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
+    {canonical && <link rel="canonical" href={canonical} />}
+    {
+      alternates && (
+        <>
+          <link rel="alternate" hreflang="en" href={absolute(alternates.en)} />
+          <link rel="alternate" hreflang="zh-CN" href={absolute(alternates.zh)} />
+          <link rel="alternate" hreflang="x-default" href={absolute(alternates.en)} />
+        </>
+      )
+    }
+    <link rel="icon" type="image/svg+xml" href={withBase('favicon.svg')} />
+    <meta name="theme-color" content="#1f5fd6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1319" media="(prefers-color-scheme: dark)" />
+  </head>
+  <body>
+    <header class="site-header no-print">
+      <div class="container header-inner">
+        <a class="brand" href={home}><span class="brand-mark" aria-hidden="true"></span>webrtc-diag</a>
+        <nav class="site-nav" aria-label={t.navAria}>
+          <a href={`${home}#what`}>{t.navWhat}</a>
+          <a href={`${home}#how`}>{t.navHow}</a>
+          <a href={`${home}#privacy`}>{t.navPrivacy}</a>
+          <a class="nav-cta" href={`${home}#run`}>{t.navRun}</a>
+          <a class="lang-switch" href={switchHref} hreflang={otherLocale === 'zh' ? 'zh-CN' : 'en'} aria-label={t.switchAria} data-keep-hash>
+            {switchLabel}
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <slot />
+    </main>
+
+    <footer class="site-footer no-print">
+      <div class="container">
+        <span>{t.footerTagline}</span>
+        <span>{t.footerPrivacy}</span>
+      </div>
+    </footer>
+
+    <script is:inline>
+      // Language links on report pages must keep the `#v=…&d=…` fragment,
+      // which is where the shared report lives.
+      document.querySelectorAll('a[data-keep-hash]').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+          if (!window.location.hash) return;
+          event.preventDefault();
+          window.location.href = link.href.split('#')[0] + window.location.hash;
+        });
+      });
+    </script>
+  </body>
+</html>

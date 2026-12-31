@@ -1,0 +1,19 @@
+---
+import Base from '../../layouts/Base.astro';
+import SharedReport from '../../components/SharedReport.vue';
+import { uiStrings } from '../../i18n/ui';
+
+const t = uiStrings('zh').reportPage;
+---
+
+<Base
+  locale="zh"
+  title={t.title}
+  description={t.description}
+  noindex={true}
+  switchPath="/report"
+>
+  <div class="container">
+    <SharedReport client:only="vue" locale="zh" />
+  </div>
+</Base>

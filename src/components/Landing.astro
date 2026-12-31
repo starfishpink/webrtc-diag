@@ -1,0 +1,125 @@
+---
+import Base from '../layouts/Base.astro';
+import WebRTCTest from './WebRTCTest.vue';
+import { landingContent } from '../i18n/landing';
+import type { Locale } from '../lib/normalize/types';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const c = landingContent(locale);
+const canonicalPath = locale === 'zh' ? '/zh/' : '/';
+---
+
+<Base
+  locale={locale}
+  title={c.meta.title}
+  description={c.meta.description}
+  canonicalPath={canonicalPath}
+  alternates={{ en: '/', zh: '/zh/' }}
+>
+  <section class="hero">
+    <div class="container">
+      <span class="eyebrow">{c.hero.eyebrow}</span>
+      <h1>{c.hero.title}</h1>
+      <p class="lead">{c.hero.lead}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#run">{c.hero.primaryCta}</a>
+        <a class="btn btn-ghost" href="#what">{c.hero.secondaryCta}</a>
+      </div>
+      <p class="hero-note">{c.hero.note}</p>
+    </div>
+  </section>
+
+  <section class="section" id="run">
+    <div class="container">
+      <h2>{c.run.title}</h2>
+      <p class="section-lead">{c.run.lead}</p>
+      <WebRTCTest client:only="vue" locale={locale} />
+    </div>
+  </section>
+
+  <section class="section" id="what">
+    <div class="container">
+      <h2>{c.what.title}</h2>
+      <p class="section-lead">{c.what.lead}</p>
+      <table class="check-table">
+        <thead>
+          <tr>
+            <th scope="col">{c.what.columns[0]}</th>
+            <th scope="col">{c.what.columns[1]}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            c.what.rows.map((row) => (
+              <tr>
+                <td>{row.check}</td>
+                <td set:html={row.tells} />
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="container">
+      <h2>{c.how.title}</h2>
+      <p class="section-lead">{c.how.lead}</p>
+      <ol class="steps">
+        {
+          c.how.steps.map((step) => (
+            <li>
+              <h3>{step.title}</h3>
+              <p set:html={step.body} />
+            </li>
+          ))
+        }
+      </ol>
+
+      <div class="callout">
+        <h3>{c.how.callout.title}</h3>
+        <ul>
+          {c.how.callout.items.map((item) => <li>{item}</li>)}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="privacy">
+    <div class="container">
+      <h2>{c.privacy.title}</h2>
+      <p class="section-lead">{c.privacy.lead}</p>
+      <ul class="privacy-list">
+        {
+          c.privacy.items.map((item) => (
+            <li>
+              <strong>{item.strong}</strong>
+              {item.body && <> <Fragment set:html={item.body} /></>}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="faq">
+    <div class="container">
+      <h2>{c.faq.title}</h2>
+      <div class="faq">
+        {
+          c.faq.items.map((item) => (
+            <details>
+              <summary>{item.question}</summary>
+              <p>{item.answer}</p>
+            </details>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+</Base>
