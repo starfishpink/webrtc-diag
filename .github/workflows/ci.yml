@@ -32,3 +32,46 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  webrtc-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Install browsers
+        run: npx playwright-core install --with-deps chromium webkit
+
+      - name: Install TURN server
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y coturn
+
+      - name: Start TURN server
+        run: |
+          sudo turnserver --no-cli --no-tls --no-dtls -a -u lab:lab -r smoke -L 127.0.0.1 -E 127.0.0.1 -p 34780 --log-file=stdout > /tmp/coturn.log 2>&1 &
+          for i in $(seq 1 40); do (exec 3<>/dev/tcp/127.0.0.1/34780) 2>/dev/null && break; sleep 0.5; done
+          tail -5 /tmp/coturn.log
+
+      - name: Build
+        run: npm run build
+
+      - name: Chromium WebRTC smoke
+        run: node scripts/e2e/webrtc-smoke.mjs --engine chromium --turn turn:127.0.0.1:34780 --user lab --pass lab
+
+      - name: WebKit WebRTC smoke
+        run: node scripts/e2e/webrtc-smoke.mjs --engine webkit --turn turn:127.0.0.1:34780 --user lab --pass lab --lenient
+
+      - name: Upload TURN log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coturn-log
+          path: /tmp/coturn.log
+          if-no-files-found: ignore
