@@ -82,7 +82,7 @@ const probe = async ({ turnUrl, username, credential }) => {
   {
     const pc = new RTCPeerConnection({ iceServers: ice, iceTransportPolicy: 'relay' });
     pc.onicecandidateerror = (e) => relay.errors.push({ code: e.errorCode, text: e.errorText || '', url: e.url || '' });
-    pc.onicecandidate = (e) => { if (e.candidate) relay.candidates.push(describe(e.candidate)); };
+    pc.onicecandidate = (e) => { if (e.candidate && e.candidate.type) relay.candidates.push(describe(e.candidate)); };
     pc.createDataChannel('probe');
     await pc.setLocalDescription(await pc.createOffer());
     for (let i = 0; i < 80 && pc.iceGatheringState !== 'complete'; i++) await sleep(100);
@@ -100,8 +100,8 @@ const probe = async ({ turnUrl, username, credential }) => {
     const addErrors = [];
     let addedA = 0;
     let addedB = 0;
-    a.onicecandidate = (e) => { if (e.candidate) candsA.push(e.candidate); };
-    b.onicecandidate = (e) => { if (e.candidate) candsB.push(e.candidate); };
+    a.onicecandidate = (e) => { if (e.candidate && e.candidate.type) candsA.push(e.candidate); };
+    b.onicecandidate = (e) => { if (e.candidate && e.candidate.type) candsB.push(e.candidate); };
     const dc = a.createDataChannel('smoke');
     let got = null;
     b.ondatachannel = (ev) => { ev.channel.onmessage = (m) => { got = m.data; }; };
@@ -148,7 +148,7 @@ const probe = async ({ turnUrl, username, credential }) => {
   {
     const pc = new RTCPeerConnection({ iceServers: [{ urls: turnUrl, username, credential: 'definitely-wrong' }], iceTransportPolicy: 'relay' });
     pc.onicecandidateerror = (e) => auth.errors.push({ code: e.errorCode, text: e.errorText || '', url: e.url || '' });
-    pc.onicecandidate = (e) => { if (e.candidate) auth.candidates.push(describe(e.candidate)); };
+    pc.onicecandidate = (e) => { if (e.candidate && e.candidate.type) auth.candidates.push(describe(e.candidate)); };
     pc.createDataChannel('probe');
     await pc.setLocalDescription(await pc.createOffer());
     for (let i = 0; i < 60 && auth.errors.length === 0; i++) await sleep(100);
