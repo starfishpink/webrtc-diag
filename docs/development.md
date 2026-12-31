@@ -25,9 +25,10 @@ Out of scope for the first release:
 | M1 | Core collection package (`env`, `ice`, `nat`, `turn`, `loopback`, `capabilities`, `devices`) emitting a `RunDocument` | Done |
 | M2 | Rule engine and Vitest suite (rules, invariants, masking, localisation, share round-trip) | Done |
 | M3 | Tool page, report view, print stylesheet, URL-hash share link, `/report` decode states | Done |
-| M4 | Landing page with check table, how-it-works, privacy and FAQ; static build | Done |
+| M4 | Landing page with hero preview, check cards, how-it-works pipeline, privacy cards and FAQ; static build | Done |
 | M5 | Chinese localisation (`/zh/`, language switch, localised findings) and GitHub Pages deployment | Done |
 | M6 | TURN relay end-to-end traffic test (`turnRelay` stage, `turn.relay-e2e-*` findings) and two-report comparison with JSON / share-link import (`src/lib/compare/`, `ReportCompare.vue`) | Done |
+| M7 | Interaction and visual design pass: design tokens for light/dark, sample-report hero, collapsible config and stage progress, filterable report, drag-and-drop comparison with tone tiles, shared-page state cards | Done |
 
 ## Project layout
 
@@ -41,13 +42,13 @@ webrtc-diag/
 │  │  └─ zh/                 # Chinese index and report pages
 │  ├─ layouts/Base.astro
 │  ├─ components/
-│  │  ├─ Landing.astro       # landing page shell driven by i18n copy
-│  │  ├─ WebRTCTest.vue      # config form, progress, run orchestration
-│  │  ├─ ReportView.vue      # report rendering, copy link, JSON, print
-│  │  ├─ ReportCompare.vue   # import a peer report (JSON file/text or share link) and diff both reports
-│  │  └─ SharedReport.vue    # decodes /report#… and renders states
+│  │  ├─ Landing.astro       # landing shell: hero + sample report card, check cards, step pipeline, privacy cards, FAQ
+│  │  ├─ WebRTCTest.vue      # collapsible config (STUN, on-demand TURN rows, loopback/device toggles), progress, summary bar
+│  │  ├─ ReportView.vue      # distribution bar, status filters, severity-sorted findings, copy link, JSON, print
+│  │  ├─ ReportCompare.vue   # dropzone / file / paste import, metadata cards, tone tiles, diff-only toggle
+│  │  └─ SharedReport.vue    # decodes /report#…: share banner + report + compare, or a single state card
 │  ├─ i18n/                  # UI strings and landing copy (en, zh)
-│  ├─ styles/global.css
+│  ├─ styles/global.css      # design tokens (light + dark), layout, component and print styles
 │  ├─ types/lz-string.d.ts
 │  └─ lib/                   # framework-agnostic, no Vue/Astro imports
 │     ├─ collect/            # browser API wrappers + pure helpers (incl. turn-relay.ts)
@@ -97,4 +98,5 @@ npm run preview    # serve the production build locally
 - **Manual browser verification** was done in Chromium on Windows (STUN srflx succeeded, NAT mapped-port difference was detected, loopback measured, and the TURN relay traffic path verified against a local TURN server). Firefox and Safari still need a manual pass, especially `onicecandidateerror` code differences.
 - **TURN**: the relay traffic test was exercised end to end against a local TURN server (`node-turn`) in Chromium — allocation, permissions, relay candidates and DataChannel echo over `relay`/`relay` candidates. A real coturn deployment in CI is still not covered; the auth-error and unreachable paths are covered by fixtures.
 - **Type checking of `.vue` files** is not wired up yet: `vue-tsc` does not support the TypeScript 7 toolchain used here.
+- **Theme**: light and dark follow `prefers-color-scheme`; all colours come from tokens defined in both themes (only the print stylesheet hardcodes black on white). The M7 design pass was manually verified in dark mode in Chromium and via token audit for light mode; a light-mode visual pass is still pending.
 - Short links (Workers + KV) remain a later enhancement; the parameter-based `v=3` share links are ≈600–650 characters for a typical run, so this is no longer urgent.

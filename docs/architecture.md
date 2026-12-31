@@ -73,7 +73,7 @@ See [rules.md](rules.md).
 Builds the `ReportDocument` from findings and renders it.
 
 - Masking: IPv4 → `203.0.113.x`, IPv6 → first two groups + `::/…`, TURN credentials → removed, credential fields marked as present.
-- Rendering: one card per finding group, each with status badge, conclusion, advice, and expandable evidence.
+- Rendering (`ReportView.vue`): a status distribution bar and clickable filter pills (all / failures / warnings / passed / info / skipped) at the top; one card per finding group, sorted by severity, each with an icon, status badge, conclusion, advice under a "Next step" label, and expandable evidence showing its item count. Filters are reset before printing so a PDF always contains the full report.
 - Export: JSON download; styled `@media print` sheet for PDF via the browser print dialog.
 
 ### `compare/`
@@ -82,7 +82,18 @@ Framework-agnostic comparison between the current report and an imported peer re
 
 - `import.ts`: `parsePeerReport()` accepts the JSON file from "Download JSON" or a share link / fragment, validates it, and returns a typed result with a specific failure reason (`empty`, `invalid-json`, `not-report`, `damaged-link`, `unsupported-link-version`).
 - `compare.ts`: `compareReports()` pairs findings by `compareKey()` (TURN allocation and relay-test outcomes per transport, exact id otherwise), compares statuses by severity rank and diffs evidence values. Returns typed rows, per-tone summary counts, and environment/input metadata. Pure and deterministic.
-- Nothing is stored or uploaded; the comparison panel (`ReportCompare.vue`) renders the result in the browser and keeps the imported report in memory only.
+- Nothing is stored or uploaded; the comparison panel (`ReportCompare.vue`) renders the result in the browser and keeps the imported report in memory only. It accepts a dropped or picked JSON file, a pasted JSON body, or a share link; pasted text is parsed as soon as it arrives. Results show per-tone summary tiles that act as filters, a diff-only / all toggle, side-by-side conclusions and evidence deltas.
+
+## Interface
+
+Landing content is static Astro HTML; the tool, report, comparison and shared report are Vue islands (`client:only`). Copy is kept short on purpose: hierarchy, icons and controls carry the meaning instead of explanatory paragraphs.
+
+- **Design tokens** (`src/styles/global.css`): colours, radii, shadows and the focus ring are CSS variables defined for light (`:root`) and dark (`@media (prefers-color-scheme: dark)`). Components reference tokens only; theme-specific colours do not appear outside the token blocks (print styles are the one deliberate exception).
+- **Landing** (`Landing.astro`, `i18n/landing.ts`): a split hero whose right side is a sample report card (distribution bar and status rows) showing the output rather than describing it; per-check cards with their own icons; a step pipeline; privacy cards; no prose leads per section; the FAQ uses native `<details>`.
+- **Tool** (`WebRTCTest.vue`): TURN rows are added on demand; loopback and device checks are toggle cards; with a report present the configuration collapses into a one-line parameter summary with "adjust parameters" and "rerun" actions. Progress is a bar, a `done / total` counter and a stage list rather than text.
+- **Report** (`ReportView.vue`): distribution bar, filter pills with counts first, severity-sorted groups, one icon per finding, evidence collapsed with a count.
+- **Comparison** (`ReportCompare.vue`): a dropzone and a paste row before import; metadata cards, six tone tiles that double as filters and the diff-only toggle after import.
+- **Shared report** (`SharedReport.vue`): a share banner with a "run my own diagnostic" link above the report and comparison panel; empty, damaged and unsupported-version links render one state card with a single action.
 
 ## Sharing without a backend
 
