@@ -202,6 +202,7 @@ if (result) {
   console.log('  relay gathering: ', result.relay.gathering);
   console.log('  e2e:             ', JSON.stringify(result.e2e));
   console.log('  auth errors:     ', JSON.stringify(result.auth.errors));
+  console.log('  auth candidates: ', JSON.stringify(result.auth.candidates));
 }
 console.log('  console errors:  ', JSON.stringify(consoleErrors));
 
@@ -210,7 +211,16 @@ if (result) {
   const relayOk = result.relay.candidates.some((c) => c.startsWith('relay/'));
   checks.push(['relay candidate allocated', relayOk]);
   checks.push(['datachannel relayed', result.e2e.ok === true]);
-  checks.push(['wrong credentials report 401', result.auth.errors.some((e) => e.code === 401)]);
+  // WebKit rejects bad TURN credentials silently (no onicecandidateerror at all),
+  // so the observable requirement there is that no relay candidate is allocated.
+  if (engineName === 'webkit') {
+    checks.push([
+      'wrong credentials allocate no relay candidate',
+      result.auth.candidates.length === 0 && result.auth.errors.every((e) => e.code !== 0),
+    ]);
+  } else {
+    checks.push(['wrong credentials report 401', result.auth.errors.some((e) => e.code === 401)]);
+  }
 }
 checks.push(['no console errors', consoleErrors.length === 0]);
 
