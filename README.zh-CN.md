@@ -166,7 +166,7 @@ webrtc-diag/
 - 回环测试只衡量本机浏览器协议栈，不代表公网速度。
 - TURN 中继转发实测把两个对等连接都放在同一个浏览器标签页里、经由配置的 TURN 服务器互通，验证的是分配、权限与转发链路，不是网速测试，也不是跨设备通话测试。
 - 已用自动化 Playwright 对生产构建完成多引擎验证：Chromium 159（70 项）、Firefox 162（70 项，含假摄像头设备检测，以及对着本地 TURN 服务器的中继转发与 401 路径）、WebKit 27.2（49 项，覆盖布局、表单、分享/对比，以及 WebRTC 不可用时的降级——Windows 版 WebKit 不带 WebRTC，Safari 本身也无法在 Windows 上运行）。
-- 已知缺口：CI 中尚未覆盖真实 coturn 部署（中继与认证路径已在 Chromium 和 Firefox 中对着本地 TURN 服务器验证，并对着公共中继实测了 400/701 真实错误路径）；Safari 的实时 WebRTC 链路与 `onicecandidateerror` 错误码差异在本机仍未验证。详见 [docs/development.md](docs/development.md)。
+- 已知缺口：coturn 的 TLS（`turns:`）与 CI 内的 coturn 容器尚未覆盖（中继与 401 认证路径已在 Chromium 和 Firefox 中对着真实 coturn 4.5.2 的 UDP/TCP 验证通过，并对着公共中继实测了 400/701 真实错误路径）；Safari 的实时 WebRTC 链路与 `onicecandidateerror` 错误码差异在本机仍未验证。详见 [docs/development.md](docs/development.md)。
 
 ## 参与贡献
 

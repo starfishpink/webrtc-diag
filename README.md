@@ -166,7 +166,7 @@ These are hard requirements of the design, not settings:
 - The loopback test measures the local browser stack only, not internet speed.
 - The TURN relay traffic test puts both peer connections in the same browser tab through the configured TURN server; it verifies allocation, permissions and forwarding, and is not an internet speed test or a two-device call test.
 - Verified with automated Playwright passes against the production build: Chromium 159 (70 checks), Firefox 162 (70 checks, including fake-media device run and TURN relay / 401 paths against a local TURN server) and WebKit 27.2 (49 checks covering layout, forms, share/compare and graceful degradation when WebRTC is unavailable — the Windows WebKit build ships without WebRTC, and Safari itself cannot run on Windows).
-- Known gaps: a real coturn deployment in CI is still not covered (relay and auth paths were verified against a local TURN server in Chromium and Firefox, plus real-world 400/701 error paths against a public relay); Safari's live WebRTC path and `onicecandidateerror` code differences remain unverified on this machine. Details are tracked in [docs/development.md](docs/development.md).
+- Known gaps: coturn over TLS (`turns:`) and a coturn container in CI are not covered (relay and 401 auth paths were verified against a real coturn 4.5.2 server over UDP and TCP in Chromium and Firefox, plus real-world 400/701 error paths against a public relay); Safari's live WebRTC path and `onicecandidateerror` code differences remain unverified on this machine. Details are tracked in [docs/development.md](docs/development.md).
 
 ## Contributing
 
