@@ -1,5 +1,6 @@
 # WebRTC Diag
 
+[![Live demo](https://img.shields.io/badge/live%20demo-starfishpink.github.io%2Fwebrtc--diag-brightgreen)](https://starfishpink.github.io/webrtc-diag/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-75%20passing-brightgreen.svg)](tests)
 [![Status](https://img.shields.io/badge/status-early%20alpha-orange.svg)](#status)
