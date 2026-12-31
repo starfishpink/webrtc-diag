@@ -6,7 +6,7 @@ In scope:
 
 - A single tool page where a user runs the diagnostic and reads a report.
 - ICE candidate gathering, STUN reachability, NAT inference, TURN checks over UDP/TCP/TLS, codec list, optional device check, loopback baseline.
-- Deterministic rule engine (17 rule functions, 30+ distinct finding ids including per-transport TURN findings).
+- Deterministic rule engine (17 rule functions, 40 distinct finding ids including per-transport TURN and per-device findings).
 - Report view, JSON download, print-to-PDF, and URL-hash sharing.
 - English and Chinese copy (`/` and `/zh/`); static hosting on GitHub Pages.
 
@@ -93,4 +93,4 @@ npm run preview    # serve the production build locally
 - **Manual browser verification** was done in Chromium on Windows (STUN srflx succeeded, NAT mapped-port difference was detected, loopback measured). Firefox and Safari still need a manual pass, especially `onicecandidateerror` code differences.
 - **TURN happy path** with a real coturn server has not been exercised end to end in CI; the auth-error and unreachable paths are covered by fixtures.
 - **Type checking of `.vue` files** is not wired up yet: `vue-tsc` does not support the TypeScript 7 toolchain used here.
-- Short links (Workers + KV) remain a later enhancement if URL length becomes a problem.
+- Short links (Workers + KV) remain a later enhancement; the parameter-based `v=2` share links are ≈600 characters for a typical run, so this is no longer urgent.

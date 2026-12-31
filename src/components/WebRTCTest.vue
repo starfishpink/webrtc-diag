@@ -5,7 +5,7 @@ import { uiStrings } from '../i18n/ui';
 import { runDiagnostics, type ProgressEvent, type Stage } from '../lib/collect';
 import type { Locale, ReportDocument, TurnInput } from '../lib/normalize/types';
 import { buildReportFromRun } from '../lib/report/build';
-import { encodeReportWithinBudget } from '../lib/report/share';
+import { encodeShareWithinBudget } from '../lib/report/share';
 import { withBase } from '../lib/url';
 
 type StageStatus = 'pending' | 'running' | 'done' | 'skipped';
@@ -108,10 +108,13 @@ async function run(): Promise<void> {
     report.value = built;
     cancelled.value = runDocument.aborted;
 
-    const encoding = encodeReportWithinBudget(built);
-    shareUrl.value = `${window.location.origin}${withBase('report')}#${encoding.hash}`;
+    // The link carries the collected parameters, not the report: the share
+    // page recomputes the findings from them.
+    const encoding = encodeShareWithinBudget(runDocument, built.generatedAt);
+    const reportPath = props.locale === 'zh' ? '/zh/report' : '/report';
+    shareUrl.value = `${window.location.origin}${withBase(reportPath)}#${encoding.hash}`;
     if (!encoding.withinBudget) {
-      shareNote.value = t.value.shareTrimNote(encoding.length);
+      shareNote.value = t.value.shareLongNote(encoding.length);
     }
 
     await nextTick();

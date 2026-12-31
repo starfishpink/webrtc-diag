@@ -50,7 +50,7 @@ export interface UiStrings {
     statusLabels: { pending: string; running: string; done: string; skipped: string };
     errorPrefix: string;
     cancelledNotice: string;
-    shareTrimNote: (length: number) => string;
+    shareLongNote: (length: number) => string;
   };
   report: {
     aria: string;
@@ -72,8 +72,6 @@ export interface UiStrings {
     statuses: Record<FindingStatus, string>;
     whatToTry: string;
     evidence: string;
-    yes: string;
-    no: string;
     footer: string;
     /** Shown when the report text language differs from the page language. */
     reportLanguageNote: (reportLocale: Locale) => string;
@@ -152,8 +150,8 @@ const en: UiStrings = {
     errorPrefix: 'The run failed: ',
     cancelledNotice:
       'The run was cancelled early. Checks that had not finished are reported as skipped; run again for a complete report.',
-    shareTrimNote: (length) =>
-      `This report is large (${length} characters compressed); per-check evidence was trimmed so the link stays shareable.`,
+    shareLongNote: (length) =>
+      `This run produced an unusually long share link (${length} characters). Some chat apps truncate long links; use "Download JSON" to keep the full report.`,
   },
   report: {
     aria: 'Diagnostic report',
@@ -195,10 +193,8 @@ const en: UiStrings = {
     },
     whatToTry: 'What to try:',
     evidence: 'Evidence',
-    yes: 'yes',
-    no: 'no',
     footer:
-      'Generated locally in your browser. This report contains no TURN credentials, IP addresses in the inputs are masked, and the share link stores the report in the URL fragment, which is never sent to a server.',
+      'Generated locally in your browser. This report contains no TURN credentials, IP addresses in the inputs are masked, and the share link stores the collected parameters in the URL fragment, which is never sent to a server — the report page rebuilds the findings from them.',
     reportLanguageNote: (reportLocale) =>
       `This report was written in ${reportLocale === 'zh' ? 'Chinese' : 'English'} when it was generated; the findings below keep that language.`,
   },
@@ -276,7 +272,7 @@ const zh: UiStrings = {
     statusLabels: { pending: '', running: '进行中', done: '已完成', skipped: '已跳过' },
     errorPrefix: '运行失败：',
     cancelledNotice: '运行被提前取消。尚未完成的检查会标记为已跳过；如需完整报告，请重新运行。',
-    shareTrimNote: (length) => `报告较大（压缩后 ${length} 个字符）；为保证链接仍可分享，已精简每项检查的证据部分。`,
+    shareLongNote: (length) => `本次运行的分享链接较长（${length} 个字符）。部分聊天软件可能会截断长链接；你可以用“下载 JSON”保存完整报告。`,
   },
   report: {
     aria: '诊断报告',
@@ -318,10 +314,8 @@ const zh: UiStrings = {
     },
     whatToTry: '建议尝试：',
     evidence: '证据',
-    yes: '是',
-    no: '否',
     footer:
-      '本报告在你的浏览器本地生成。报告不包含任何 TURN 凭据，输入中的 IP 地址已打码，分享链接把报告存放在 URL fragment 中，不会发送到服务器。',
+      '本报告在你的浏览器本地生成。报告不包含任何 TURN 凭据，输入中的 IP 地址已打码，分享链接把采集到的参数存放在 URL fragment 中（不会发送到服务器），打开分享页时会用这些参数重建报告。',
     reportLanguageNote: (reportLocale) =>
       `这份报告生成时使用的语言是${reportLocale === 'zh' ? '中文' : '英文'}，以下检查内容保持该语言。`,
   },

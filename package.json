@@ -1,7 +1,20 @@
 {
   "name": "webrtc-diag",
   "version": "0.1.0",
-  "private": true,
+  "description": "In-browser WebRTC diagnostics: STUN, NAT, TURN, codec, loopback and device checks with deterministic rules and shareable reports.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/starfishpink/webrtc-diag.git"
+  },
+  "keywords": [
+    "webrtc",
+    "stun",
+    "turn",
+    "nat",
+    "diagnostics",
+    "ice"
+  ],
   "type": "module",
   "scripts": {
     "dev": "astro dev",

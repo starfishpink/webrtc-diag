@@ -108,17 +108,28 @@ export interface RuleMessages {
     notRunTitle: string;
     notRunConclusion: string;
     notRunAdvice: string;
-    deniedTitle: string;
-    deniedConclusion: string;
-    deniedAdvice: string;
-    errorTitle: string;
-    errorConclusion: string;
-    errorAdvice: string;
-    noDevicesTitle: string;
-    noDevicesConclusion: string;
-    noDevicesAdvice: string;
-    devicesOkTitle: string;
-    devicesOkConclusion: string;
+    audioOkTitle: string;
+    audioOkConclusion: (count: number) => string;
+    audioMissingTitle: string;
+    audioMissingConclusion: string;
+    audioMissingAdvice: string;
+    audioDeniedTitle: string;
+    audioDeniedConclusion: string;
+    audioDeniedAdvice: string;
+    audioErrorTitle: string;
+    audioErrorConclusion: string;
+    audioErrorAdvice: string;
+    videoOkTitle: string;
+    videoOkConclusion: (count: number) => string;
+    videoMissingTitle: string;
+    videoMissingConclusion: string;
+    videoMissingAdvice: string;
+    videoDeniedTitle: string;
+    videoDeniedConclusion: string;
+    videoDeniedAdvice: string;
+    videoErrorTitle: string;
+    videoErrorConclusion: string;
+    videoErrorAdvice: string;
   };
 }
 
@@ -266,18 +277,35 @@ const en: RuleMessages = {
     notRunTitle: 'Device check was not run',
     notRunConclusion: 'Camera and microphone access was not requested for this run.',
     notRunAdvice: 'Enable the device check to test capture permission and the available input devices.',
-    deniedTitle: 'Device access was denied',
-    deniedConclusion: 'Camera and microphone access was denied, so device availability was not measured.',
-    deniedAdvice: 'Allow camera and microphone access for this page, then run the check again.',
-    errorTitle: 'Device check failed',
-    errorConclusion: 'Requesting camera and microphone access failed with a browser error.',
-    errorAdvice: 'Check browser permissions and whether another application is holding the device, then try again.',
-    noDevicesTitle: 'No capture devices were found',
-    noDevicesConclusion: 'Camera and microphone access was granted, but no audio or video input devices were listed.',
-    noDevicesAdvice:
-      'Connect a camera or microphone and check the operating system privacy settings, then run the check again.',
-    devicesOkTitle: 'Capture devices detected',
-    devicesOkConclusion: 'Camera and microphone access was granted and at least one input device was listed.',
+    audioOkTitle: 'Microphone available',
+    audioOkConclusion: (count) =>
+      `Microphone access was granted and ${count} audio input device${count === 1 ? '' : 's'} were listed.`,
+    audioMissingTitle: 'No microphone detected',
+    audioMissingConclusion: 'No audio input device is available, so microphone capture cannot be used on this machine.',
+    audioMissingAdvice:
+      'Connect a microphone or enable one in the operating system privacy settings, then run the device check again.',
+    audioDeniedTitle: 'Microphone access was denied',
+    audioDeniedConclusion: 'The browser refused microphone permission, so microphone availability was not measured.',
+    audioDeniedAdvice:
+      'Allow microphone access for this page in the browser site settings, then run the check again.',
+    audioErrorTitle: 'Microphone check failed',
+    audioErrorConclusion: 'Requesting microphone access failed with a browser error.',
+    audioErrorAdvice:
+      'Check browser permissions and whether another application is using the microphone, then try again.',
+    videoOkTitle: 'Camera available',
+    videoOkConclusion: (count) =>
+      `Camera access was granted and ${count} video input device${count === 1 ? '' : 's'} were listed.`,
+    videoMissingTitle: 'No camera detected',
+    videoMissingConclusion: 'No video input device is available, so camera capture cannot be used on this machine.',
+    videoMissingAdvice:
+      'Connect a camera or enable one in the operating system privacy settings, then run the device check again.',
+    videoDeniedTitle: 'Camera access was denied',
+    videoDeniedConclusion: 'The browser refused camera permission, so camera availability was not measured.',
+    videoDeniedAdvice: 'Allow camera access for this page in the browser site settings, then run the check again.',
+    videoErrorTitle: 'Camera check failed',
+    videoErrorConclusion: 'Requesting camera access failed with a browser error.',
+    videoErrorAdvice:
+      'Check browser permissions and whether another application is using the camera, then try again.',
   },
 };
 
@@ -403,17 +431,28 @@ const zh: RuleMessages = {
     notRunTitle: '未运行设备检查',
     notRunConclusion: '本次运行没有请求摄像头和麦克风权限。',
     notRunAdvice: '勾选设备检查，即可测试采集权限和可用的输入设备。',
-    deniedTitle: '设备权限被拒绝',
-    deniedConclusion: '摄像头和麦克风权限被拒绝，因此未能检测设备可用性。',
-    deniedAdvice: '请在浏览器中允许此页面使用摄像头和麦克风，然后重新运行检查。',
-    errorTitle: '设备检查失败',
-    errorConclusion: '请求摄像头和麦克风权限时浏览器返回了错误。',
-    errorAdvice: '请检查浏览器权限设置，以及是否有其他程序正在占用设备，然后重试。',
-    noDevicesTitle: '未发现采集设备',
-    noDevicesConclusion: '摄像头和麦克风权限已授予，但没有列出任何音频或视频输入设备。',
-    noDevicesAdvice: '请连接摄像头或麦克风，并检查操作系统的隐私设置，然后重新运行检查。',
-    devicesOkTitle: '已检测到采集设备',
-    devicesOkConclusion: '摄像头和麦克风权限已授予，且至少列出了一个输入设备。',
+    audioOkTitle: '麦克风可用',
+    audioOkConclusion: (count) => `麦克风权限已授予，检测到 ${count} 个音频输入设备。`,
+    audioMissingTitle: '未检测到麦克风',
+    audioMissingConclusion: '没有可用的音频输入设备，因此本机无法使用麦克风采集。',
+    audioMissingAdvice: '请连接麦克风或在操作系统隐私设置中启用麦克风，然后重新运行设备检查。',
+    audioDeniedTitle: '麦克风权限被拒绝',
+    audioDeniedConclusion: '浏览器拒绝了麦克风权限，因此未能检测麦克风是否可用。',
+    audioDeniedAdvice: '请在浏览器站点设置中允许此页面使用麦克风，然后重新运行检查。',
+    audioErrorTitle: '麦克风检查失败',
+    audioErrorConclusion: '请求麦克风权限时浏览器返回了错误。',
+    audioErrorAdvice: '请检查浏览器权限设置，以及是否有其他程序正在占用麦克风，然后重试。',
+    videoOkTitle: '摄像头可用',
+    videoOkConclusion: (count) => `摄像头权限已授予，检测到 ${count} 个视频输入设备。`,
+    videoMissingTitle: '未检测到摄像头',
+    videoMissingConclusion: '没有可用的视频输入设备，因此本机无法使用摄像头采集。',
+    videoMissingAdvice: '请连接摄像头或在操作系统隐私设置中启用摄像头，然后重新运行设备检查。',
+    videoDeniedTitle: '摄像头权限被拒绝',
+    videoDeniedConclusion: '浏览器拒绝了摄像头权限，因此未能检测摄像头是否可用。',
+    videoDeniedAdvice: '请在浏览器站点设置中允许此页面使用摄像头，然后重新运行检查。',
+    videoErrorTitle: '摄像头检查失败',
+    videoErrorConclusion: '请求摄像头权限时浏览器返回了错误。',
+    videoErrorAdvice: '请检查浏览器权限设置，以及是否有其他程序正在占用摄像头，然后重试。',
   },
 };
 

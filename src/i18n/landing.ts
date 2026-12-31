@@ -110,7 +110,7 @@ const en: LandingContent = {
       },
       {
         title: 'Render & share',
-        body: 'The report prints to PDF, downloads as JSON, or compresses into a link fragment that never touches a server.',
+        body: 'The report prints to PDF, downloads as JSON, or travels as a compact link fragment that never touches a server.',
       },
     ],
     callout: {
@@ -139,8 +139,8 @@ const en: LandingContent = {
         body: 'Inputs such as <code>stun:203.0.113.10</code> become <code>stun:203.0.113.x</code>, and candidate addresses are not copied into findings.',
       },
       {
-        strong: 'Share links carry the report in the URL fragment.',
-        body: 'Fragments are not sent to servers during normal navigation.',
+        strong: 'Share links carry only masked parameters in the URL fragment.',
+        body: 'The report page rebuilds the findings from them locally; fragments are never sent to servers during normal navigation.',
       },
       {
         strong: 'The device check is opt-in.',
@@ -170,7 +170,7 @@ const en: LandingContent = {
       {
         question: 'Is my report uploaded when I share the link?',
         answer:
-          "No. The report is compressed into the link's fragment. Very large reports may have per-check evidence trimmed to keep the link manageable; the findings themselves are kept.",
+          "No. The link's fragment carries only the masked run parameters — never credentials or raw IP addresses — and the report page recomputes the findings from them. Nothing is trimmed, so the shared report matches the original.",
       },
       {
         question: 'Which browsers are supported?',
@@ -261,7 +261,7 @@ const zh: LandingContent = {
       },
       {
         title: '渲染与分享',
-        body: '报告可以打印为 PDF、下载为 JSON，或压缩进链接的 fragment 中，全程不经过服务器。',
+        body: '报告可以打印为 PDF、下载为 JSON，或通过一段精简的链接 fragment 分享，全程不经过服务器。',
       },
     ],
     callout: {
@@ -290,8 +290,8 @@ const zh: LandingContent = {
         body: '类似 <code>stun:203.0.113.10</code> 的输入会变成 <code>stun:203.0.113.x</code>，候选地址不会复制到检查结论中。',
       },
       {
-        strong: '分享链接把报告放在 URL fragment 中。',
-        body: '正常导航时，fragment 不会发送到服务器。',
+        strong: '分享链接只在 URL fragment 中携带打码后的参数。',
+        body: '分享页会在本地用这些参数重建检查结论；正常导航时 fragment 不会发送到服务器。',
       },
       {
         strong: '设备检查需要主动开启。',
@@ -321,7 +321,7 @@ const zh: LandingContent = {
       {
         question: '分享链接时会上传我的报告吗？',
         answer:
-          '不会。报告会被压缩进链接的 fragment 中。报告非常大时，可能精简每项检查的证据以保持链接可用，但所有结论都会保留。',
+          '不会。链接的 fragment 只携带打码后的运行参数——不含凭据和原始 IP 地址——分享页会在本地用这些参数重算检查结论。参数不会被精简，因此分享页看到的报告与原始报告完全一致。',
       },
       {
         question: '支持哪些浏览器？',

@@ -95,7 +95,8 @@ function evidenceEntries(finding: Finding): Array<[string, string | number | boo
 
 function formatEvidence(value: string | number | boolean | null): string {
   if (value === null || value === undefined) return '—';
-  if (typeof value === 'boolean') return value ? t.value.yes : t.value.no;
+  // Raw evidence values are shown verbatim (`true` / `false` included) so the
+  // report reads the same in every language and matches the JSON export.
   return String(value);
 }
 </script>

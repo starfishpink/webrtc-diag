@@ -403,30 +403,103 @@ describe('codec rules', () => {
 });
 
 describe('media rules', () => {
-  it('skips when permission was denied', () => {
-    const run = makeRun({ media: { requested: true, state: 'denied', audioInputs: null, videoInputs: null, error: null } });
-    const finding = byId(evaluateRules(run), 'media.permission-denied');
+  const granted = (count: number) => ({ state: 'granted' as const, inputCount: count, error: null });
+
+  it('skips when the device check was not requested', () => {
+    const finding = byId(evaluateRules(makeRun()), 'media.not-run');
     expect(finding.status).toBe('skip');
-    expect(finding.advice).toMatch(/Allow/);
+    expect(finding.evidence.requested).toBe(false);
   });
 
-  it('warns when permission was granted but no device was found', () => {
-    const run = makeRun({ media: { requested: true, state: 'granted', audioInputs: 0, videoInputs: 0, error: null } });
-    expect(byId(evaluateRules(run), 'media.no-devices').status).toBe('warn');
+  it('passes both devices when microphone and camera are granted', () => {
+    const run = makeRun({ media: { requested: true, audio: granted(2), video: granted(1) } });
+    const findings = evaluateRules(run);
+    const mic = byId(findings, 'media.audio');
+    const cam = byId(findings, 'media.video');
+    expect(mic.status).toBe('pass');
+    expect(cam.status).toBe('pass');
+    expect(mic.evidence.inputCount).toBe(2);
+    expect(cam.evidence.inputCount).toBe(1);
+    expect(validateFindings(findings)).toEqual([]);
   });
 
-  it('passes when devices were detected', () => {
-    const run = makeRun({ media: { requested: true, state: 'granted', audioInputs: 2, videoInputs: 1, error: null } });
-    const finding = byId(evaluateRules(run), 'media.devices-ok');
-    expect(finding.status).toBe('pass');
-    expect(finding.evidence.audioInputs).toBe(2);
+  it('reports a missing camera as "no camera" instead of a permission error', () => {
+    const run = makeRun({
+      media: {
+        requested: true,
+        audio: granted(1),
+        video: { state: 'not-found', inputCount: null, error: null },
+      },
+    });
+    const findings = evaluateRules(run);
+    expect(byId(findings, 'media.audio').status).toBe('pass');
+    const cam = byId(findings, 'media.video');
+    expect(cam.status).toBe('warn');
+    expect(cam.title).toMatch(/No camera/);
+    expect(cam.evidence.state).toBe('not-found');
+    expect(cam.advice).toMatch(/Connect a camera/);
+    expect(validateFindings(findings)).toEqual([]);
   });
 
-  it('warns when the request errored', () => {
-    const run = makeRun({ media: { requested: true, state: 'error', audioInputs: null, videoInputs: null, error: 'NotReadableError: device busy' } });
-    const finding = byId(evaluateRules(run), 'media.error');
-    expect(finding.status).toBe('warn');
-    expect(finding.evidence.error).toContain('NotReadableError');
+  it('reports a missing microphone as "no microphone"', () => {
+    const run = makeRun({
+      media: {
+        requested: true,
+        audio: { state: 'not-found', inputCount: null, error: null },
+        video: granted(1),
+      },
+    });
+    const mic = byId(evaluateRules(run), 'media.audio');
+    expect(mic.status).toBe('warn');
+    expect(mic.title).toMatch(/No microphone/);
+    expect(byId(evaluateRules(run), 'media.video').status).toBe('pass');
+  });
+
+  it('skips the device whose permission was denied', () => {
+    const run = makeRun({
+      media: {
+        requested: true,
+        audio: { state: 'denied', inputCount: null, error: null },
+        video: { state: 'denied', inputCount: null, error: null },
+      },
+    });
+    const findings = evaluateRules(run);
+    expect(byId(findings, 'media.audio').status).toBe('skip');
+    expect(byId(findings, 'media.video').status).toBe('skip');
+    expect(byId(findings, 'media.audio').advice).toMatch(/Allow microphone/);
+    expect(byId(findings, 'media.video').advice).toMatch(/Allow camera/);
+  });
+
+  it('warns with the masked browser error when one probe errored', () => {
+    const run = makeRun({
+      media: {
+        requested: true,
+        audio: { state: 'error', inputCount: null, error: 'NotReadableError: device busy at 192.168.1.20' },
+        video: granted(1),
+      },
+    });
+    const findings = evaluateRules(run);
+    const mic = byId(findings, 'media.audio');
+    expect(mic.status).toBe('warn');
+    expect(mic.evidence.error).toContain('NotReadableError');
+    expect(mic.evidence.error).toContain('192.168.1.x');
+    expect(byId(findings, 'media.video').status).toBe('pass');
+    expect(validateFindings(findings)).toEqual([]);
+  });
+
+  it('localises device findings in Chinese', () => {
+    const run = makeRun({
+      locale: 'zh',
+      media: {
+        requested: true,
+        audio: granted(1),
+        video: { state: 'not-found', inputCount: null, error: null },
+      },
+    });
+    const findings = evaluateRules(run);
+    expect(byId(findings, 'media.audio').title).toBe('麦克风可用');
+    expect(byId(findings, 'media.video').title).toBe('未检测到摄像头');
+    expect(byId(findings, 'media.video').conclusion).toContain('没有可用的视频输入设备');
   });
 });
 

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ReportView from './ReportView.vue';
 import { uiStrings } from '../i18n/ui';
 import type { Locale } from '../lib/normalize/types';
-import { decodeReport, type DecodeResult } from '../lib/report/share';
+import { decodeShare, type DecodeResult } from '../lib/report/share';
 import { withBase } from '../lib/url';
 
 const props = defineProps<{ locale: Locale }>();
@@ -12,7 +12,7 @@ const runHref = computed(() => withBase('/#run'));
 const outcome = ref<DecodeResult | null>(null);
 
 function load(): void {
-  outcome.value = decodeReport(window.location.hash);
+  outcome.value = decodeShare(window.location.hash);
 }
 
 onMounted(() => {

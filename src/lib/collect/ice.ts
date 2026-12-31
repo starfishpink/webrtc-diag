@@ -170,6 +170,9 @@ export async function collectIce(options: CollectIceOptions): Promise<IceResult>
     candidates,
     errors: result.errors,
     counts: countCandidates(candidates),
+    mdnsHostCandidates: candidates.filter(
+      (c) => c.type === 'host' && c.address.toLowerCase().endsWith('.local'),
+    ).length,
     serverCount: options.servers.length,
   };
 }

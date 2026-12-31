@@ -80,6 +80,8 @@ export interface IceResult {
   candidates: CandidateRecord[];
   errors: CandidateErrorRecord[];
   counts: { host: number; srflx: number; prflx: number; relay: number };
+  /** Host candidates whose address is a `.local` mDNS name. */
+  mdnsHostCandidates: number;
   /** Number of servers passed to the peer connection (STUN + TURN). */
   serverCount: number;
 }
@@ -146,12 +148,21 @@ export interface EnvironmentInfo {
   hasGetUserMedia: boolean;
 }
 
+export type MediaProbeState = 'granted' | 'denied' | 'not-found' | 'error';
+
+/** Result of probing one capture kind (microphone or camera) on its own. */
+export interface MediaProbeResult {
+  state: MediaProbeState;
+  /** Number of input devices of this kind listed once permission was granted. */
+  inputCount: number | null;
+  /** Raw browser error (`Name: message`) when `state` is `error`. */
+  error: string | null;
+}
+
 export interface MediaResult {
   requested: boolean;
-  state: 'not-requested' | 'granted' | 'denied' | 'error';
-  audioInputs: number | null;
-  videoInputs: number | null;
-  error: string | null;
+  audio: MediaProbeResult;
+  video: MediaProbeResult;
 }
 
 /* ------------------------------------------------------------------ */

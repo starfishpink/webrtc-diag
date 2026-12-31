@@ -3,10 +3,13 @@ import LZString from 'lz-string';
 import type { Finding } from '../src/lib/normalize/types';
 import { buildReport, buildReportFromRun, TOOL_NAME } from '../src/lib/report/build';
 import {
-  decodeReport,
-  encodeReport,
-  encodeReportWithinBudget,
+  decodeShare,
+  encodeShare,
+  encodeShareWithinBudget,
+  isSharedParams,
   SHARE_BUDGET_CHARS,
+  SHARE_VERSION,
+  toSharedParams,
 } from '../src/lib/report/share';
 import { makeProbe, makeRun } from './helpers';
 
@@ -33,12 +36,39 @@ function realisticRun() {
       makeProbe({
         transport: 'tcp',
         urls: ['turn:turn.example.com:3478?transport=tcp'],
-        errors: [{ url: 'turn:turn.example.com:3478?transport=tcp', errorCode: 401, errorText: 'Unauthorized', address: null, port: null }],
+        errors: [
+          {
+            url: 'turn:turn.example.com:3478?transport=tcp',
+            errorCode: 401,
+            errorText: 'Unauthorized',
+            address: null,
+            port: null,
+          },
+        ],
       }),
       makeProbe({ transport: 'tls', urls: ['turns:turn.example.com:5349'], completed: false, timedOut: true }),
     ],
-    media: { requested: true, state: 'granted', audioInputs: 2, videoInputs: 1, error: null },
+    media: {
+      requested: true,
+      audio: { state: 'granted', inputCount: 2, error: null },
+      video: { state: 'granted', inputCount: 1, error: null },
+    },
   });
+}
+
+function payloadOf(hash: string): unknown {
+  const payload = hash.split('&d=')[1];
+  expect(payload, `expected a payload in ${hash.slice(0, 40)}…`).toBeDefined();
+  return JSON.parse(LZString.decompressFromEncodedURIComponent(payload!)!) as unknown;
+}
+
+function compress(value: unknown): string {
+  return LZString.compressToEncodedURIComponent(JSON.stringify(value));
+}
+
+function legacyLink(report: unknown): string {
+  const payload = LZString.compressToEncodedURIComponent(JSON.stringify(report));
+  return `#v=1&d=${payload}`;
 }
 
 describe('buildReport', () => {
@@ -46,7 +76,13 @@ describe('buildReport', () => {
     const run = makeRun({
       inputs: {
         stun: ['stun:203.0.113.10:3478'],
-        turn: [{ urls: ['turn:203.0.113.20:3478?transport=udp'], username: 'user-1', credential: 'super-secret-credential' }],
+        turn: [
+          {
+            urls: ['turn:203.0.113.20:3478?transport=udp'],
+            username: 'user-1',
+            credential: 'super-secret-credential',
+          },
+        ],
       },
       turn: [
         makeProbe({
@@ -101,117 +137,172 @@ describe('buildReport', () => {
   });
 });
 
-describe('share encoding', () => {
-  it('round-trips a typical report through the URL fragment', () => {
-    const report = buildReportFromRun(makeRun(), FIXED_TIME);
-    const decoded = decodeReport(`#${encodeReport(report)}`);
-    expect(decoded).toEqual({ ok: true, report });
+describe('share encoding (parameters only)', () => {
+  it('round-trips a typical run: the link carries parameters, not findings', () => {
+    const run = makeRun();
+    const report = buildReportFromRun(run, FIXED_TIME);
+    const hash = encodeShare(run, FIXED_TIME);
+    expect(hash.startsWith(`v=${SHARE_VERSION}&d=`)).toBe(true);
+
+    const payload = payloadOf(hash);
+    expect(Array.isArray(payload)).toBe(true);
+    expect(isSharedParams(payload)).toBe(true);
+    expect(JSON.stringify(payload)).not.toContain('"checks"');
+    expect(JSON.stringify(payload)).not.toContain('conclusion');
+
+    expect(decodeShare(`#${hash}`)).toEqual({ ok: true, report });
   });
 
-  it('round-trips a realistic run and compresses it under 4 KB', () => {
-    const report = buildReportFromRun(realisticRun(), FIXED_TIME);
+  it('keeps a realistic run inside the budget and far shorter than a v=1 report link', () => {
+    const run = realisticRun();
+    const report = buildReportFromRun(run, FIXED_TIME);
     expect(report.summary.fail).toBeGreaterThanOrEqual(2);
 
-    const encoding = encodeReportWithinBudget(report);
-    expect(encoding.trimmed).toBe(false);
-    expect(encoding.withinBudget).toBe(true);
-    expect(encoding.length).toBeLessThan(4000);
-    expect(decodeReport(`#${encoding.hash}`)).toEqual({ ok: true, report });
-    expect(SHARE_BUDGET_CHARS).toBe(3600);
+    const encoding = encodeShareWithinBudget(run, FIXED_TIME);
+    expect(encoding.withinBudget, `link length ${encoding.length}`).toBe(true);
+    expect(encoding.length).toBeLessThan(SHARE_BUDGET_CHARS);
+
+    const legacy = `v=1&d=${LZString.compressToEncodedURIComponent(JSON.stringify(report))}`;
+    expect(encoding.length).toBeLessThan(legacy.length / 4);
+
+    expect(decodeShare(`#${encoding.hash}`)).toEqual({ ok: true, report });
+    expect(SHARE_BUDGET_CHARS).toBe(1000);
   });
 
-  it('drops per-check evidence when the report is over budget', () => {
-    const report = buildReportFromRun(makeRun(), FIXED_TIME);
-    let seed = 12345;
-    const noise = (length: number) => {
-      let out = '';
-      for (let i = 0; i < length; i += 1) {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-        out += String.fromCharCode(33 + (seed % 90));
-      }
-      return out;
-    };
-    const bloated = {
-      ...report,
-      checks: report.checks.map((check, index) => ({
-        ...check,
-        evidence: { blob: noise(500), other: noise(200), index },
-      })),
-    };
-    expect(encodeReport(bloated).length).toBeGreaterThan(SHARE_BUDGET_CHARS);
-    const encoding = encodeReportWithinBudget(bloated);
-    expect(encoding.trimmed).toBe(true);
-    expect(encoding.withinBudget).toBe(true);
+  it('never carries credentials, raw addresses or STUN mappings in the link', () => {
+    const run = makeRun({
+      inputs: {
+        stun: ['stun:203.0.113.10:3478', 'stun:stun.example.com:3478'],
+        turn: [
+          {
+            urls: ['turn:203.0.113.20:3478?transport=udp'],
+            username: 'user-1',
+            credential: 'super-secret-credential',
+          },
+        ],
+      },
+      turn: [
+        makeProbe({
+          urls: ['turn:203.0.113.20:3478?transport=udp'],
+          errors: [
+            {
+              url: 'turn:203.0.113.20:3478?transport=udp',
+              errorCode: 401,
+              errorText: 'Unauthorized for 198.51.100.9',
+              address: '203.0.113.20',
+              port: 3478,
+            },
+          ],
+        }),
+      ],
+    });
 
-    const decoded = decodeReport(`#${encoding.hash}`);
+    const hash = encodeShare(run, FIXED_TIME);
+    const json = JSON.stringify(payloadOf(hash));
+    expect(json).not.toContain('super-secret-credential');
+    expect(json).not.toContain('user-1');
+    expect(json).not.toContain('203.0.113.10');
+    expect(json).not.toContain('203.0.113.20');
+    expect(json).not.toContain('198.51.100.9');
+    expect(json).not.toContain('192.168.');
+    expect(json).not.toContain('mappedAddress');
+
+    const decoded = decodeShare(`#${hash}`);
     expect(decoded.ok).toBe(true);
     if (decoded.ok) {
-      expect(decoded.report.checks.every((check) => Object.keys(check.evidence).length === 0)).toBe(true);
-      expect(decoded.report.checks.map((check) => check.id)).toEqual(report.checks.map((check) => check.id));
+      expect(decoded.report.inputs.stun).toEqual(['stun:203.0.113.x:3478', 'stun:stun.example.com:3478']);
+      expect(decoded.report.inputs.turn).toEqual([
+        { urls: 'turn:203.0.113.x:3478?transport=udp', credential: 'masked' },
+      ]);
+      expect(JSON.stringify(decoded.report)).not.toContain('203.0.113.10');
+      expect(JSON.stringify(decoded.report)).not.toContain('203.0.113.20');
     }
   });
 
+  it('flags links over the budget without altering the payload', () => {
+    const run = realisticRun();
+    const encoding = encodeShareWithinBudget(run, FIXED_TIME, 50);
+    expect(encoding.withinBudget).toBe(false);
+    expect(decodeShare(`#${encoding.hash}`)).toEqual({ ok: true, report: buildReportFromRun(run, FIXED_TIME) });
+  });
+
   it('keeps "+" characters intact (no form-style decoding)', () => {
-    const report = buildReportFromRun(makeRun(), FIXED_TIME);
-    const hash = encodeReport(report);
-    // Force a "+" into the payload to simulate lz-string output containing it.
-    expect(decodeReport(`#${hash}`)).toEqual({ ok: true, report });
+    const run = makeRun();
+    const hash = encodeShare(run, FIXED_TIME);
+    expect(decodeShare(`#${hash}`)).toEqual({ ok: true, report: buildReportFromRun(run, FIXED_TIME) });
   });
 
   it('reports an empty fragment', () => {
-    expect(decodeReport('')).toEqual({ ok: false, reason: 'empty' });
-    expect(decodeReport('#')).toEqual({ ok: false, reason: 'empty' });
+    expect(decodeShare('')).toEqual({ ok: false, reason: 'empty' });
+    expect(decodeShare('#')).toEqual({ ok: false, reason: 'empty' });
   });
 
   it('reports a damaged fragment', () => {
-    expect(decodeReport('#v=1&d=@@@not-base64@@@')).toEqual({ ok: false, reason: 'damaged' });
-    expect(decodeReport('#v=1')).toEqual({ ok: false, reason: 'damaged' });
-    expect(decodeReport('#hello')).toEqual({ ok: false, reason: 'damaged' });
-    expect(decodeReport('#v=1&d=AAAA')).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare('#v=2&d=@@@not-base64@@@')).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare('#v=2')).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare('#hello')).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare('#v=2&d=AAAA')).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare('#v=1&d=AAAA')).toEqual({ ok: false, reason: 'damaged' });
   });
 
-  it('reports a newer schema version instead of failing to parse', () => {
-    const report = buildReportFromRun(makeRun(), FIXED_TIME);
-    const future = { ...report, schemaVersion: 2 };
-    const payload = LZString.compressToEncodedURIComponent(JSON.stringify(future));
-    expect(decodeReport(`#v=2&d=${payload}`)).toEqual({ ok: false, reason: 'unsupported-version' });
+  it('reports a newer format version instead of failing to parse', () => {
+    const payload = compress(toSharedParams(makeRun(), FIXED_TIME));
+    expect(decodeShare(`#v=${SHARE_VERSION + 1}&d=${payload}`)).toEqual({
+      ok: false,
+      reason: 'unsupported-version',
+    });
   });
 
-  it('rejects a payload that decompresses to a non-report shape', () => {
-    const payload = LZString.compressToEncodedURIComponent(JSON.stringify({ schemaVersion: 1, hello: 'world' }));
-    expect(decodeReport(`#v=1&d=${payload}`)).toEqual({ ok: false, reason: 'damaged' });
+  it('rejects a payload that decompresses to an unexpected shape', () => {
+    const payload = compress({ schemaVersion: 1, hello: 'world' });
+    expect(decodeShare(`#v=2&d=${payload}`)).toEqual({ ok: false, reason: 'damaged' });
+  });
+
+  it('rejects malformed shared parameters instead of throwing', () => {
+    const params = toSharedParams(realisticRun(), FIXED_TIME);
+    const cases: unknown[][] = [
+      params.map((slot, index) => (index === 5 ? [1, 2, 3] : slot)),
+      params.map((slot, index) => (index === 1 ? 'fr' : slot)),
+      params.map((slot, index) => (index === 10 ? [1, ['granted'], ['granted', 1, null]] : slot)),
+      params.map((slot, index) => (index === 3 ? [['stun:x'], [['turn:x', 1]]] : slot)),
+    ];
+    for (const bad of cases) {
+      expect(isSharedParams(bad)).toBe(false);
+      expect(decodeShare(`#v=2&d=${compress(bad)}`)).toEqual({ ok: false, reason: 'damaged' });
+    }
   });
 
   it('rejects a truncated payload', () => {
+    const hash = encodeShare(makeRun(), FIXED_TIME);
+    expect(decodeShare(hash.slice(0, -24))).toEqual({ ok: false, reason: 'damaged' });
+  });
+
+  it('still decodes legacy v=1 links that stored the finished report', () => {
     const report = buildReportFromRun(makeRun(), FIXED_TIME);
-    const hash = encodeReport(report);
-    expect(decodeReport(hash.slice(0, -24))).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare(legacyLink(report))).toEqual({ ok: true, report });
+  });
+
+  it('rejects a legacy v=1 payload with an unexpected shape', () => {
+    const payload = compress({ schemaVersion: 1, hello: 'world' });
+    expect(decodeShare(`#v=1&d=${payload}`)).toEqual({ ok: false, reason: 'damaged' });
   });
 });
 
-describe('localised reports', () => {
-  it('keeps the report language and round-trips a Chinese report within budget', () => {
+describe('localised shared runs', () => {
+  it('keeps a Chinese run localised and within budget', () => {
     const run = { ...realisticRun(), locale: 'zh' as const };
     const report = buildReportFromRun(run, FIXED_TIME);
     expect(report.locale).toBe('zh');
     expect(report.checks.every((check) => /[\u4e00-\u9fff]/.test(check.title))).toBe(true);
 
-    const encoding = encodeReportWithinBudget(report);
-    expect(encoding.trimmed, `Chinese report length ${encoding.length}`).toBe(false);
-    expect(encoding.withinBudget).toBe(true);
-    expect(decodeReport(`#${encoding.hash}`)).toEqual({ ok: true, report });
+    const encoding = encodeShareWithinBudget(run, FIXED_TIME);
+    expect(encoding.withinBudget, `Chinese link length ${encoding.length}`).toBe(true);
+    expect(decodeShare(`#${encoding.hash}`)).toEqual({ ok: true, report });
   });
 
-  it('defaults reports decoded without a locale field to English', () => {
+  it('defaults legacy reports decoded without a locale field to English', () => {
     const report = buildReportFromRun(makeRun(), FIXED_TIME);
     const { locale: _omitted, ...legacy } = report;
-    const payload = LZString.compressToEncodedURIComponent(JSON.stringify(legacy));
-    expect(decodeReport(`#v=1&d=${payload}`)).toEqual({ ok: true, report });
-  });
-
-  it('rejects an unknown locale value', () => {
-    const report = buildReportFromRun(makeRun(), FIXED_TIME);
-    const payload = LZString.compressToEncodedURIComponent(JSON.stringify({ ...report, locale: 'fr' }));
-    expect(decodeReport(`#v=1&d=${payload}`)).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare(legacyLink(legacy))).toEqual({ ok: true, report });
   });
 });

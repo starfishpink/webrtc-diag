@@ -37,7 +37,7 @@ Responsible for talking to browser APIs and turning events into plain data.
 - **nat**: runs gathering against two different STUN servers and compares the mapped transport address reported for a local host candidate to estimate NAT behaviour. This is an inference; the browser does not send RFC 5780 change-request probes.
 - **loopback**: creates two peer connections in the same page, connects them over a DataChannel, and measures round-trip time and throughput. Recorded as a browser-stack baseline only.
 - **capabilities**: reads `RTCRtpSender.getCapabilities('video' | 'audio')`.
-- **devices** (optional): `getUserMedia` + `enumerateDevices` only after explicit user action.
+- **devices** (optional): probes microphone and camera separately (`getUserMedia` + `enumerateDevices`), only after explicit user action; a missing camera is reported as "no camera" rather than as a permission error.
 - **env**: feature detection (`RTCPeerConnection` presence, secure context, browser name from `navigator.userAgentData` when available).
 
 Collectors must be cancellation-safe: aborting a run closes every peer connection and stops every media track.
@@ -52,7 +52,7 @@ Folds collector output into one `RunDocument` with a stable shape:
 - `turn`: per-transport results.
 - `loopback`: rtt, bytes, duration.
 - `capabilities`: video/audio codec names.
-- `media`: device counts and permission state, when requested.
+- `media`: per-kind probe state (`granted` / `denied` / `not-found` / `error`), input count and browser error, when requested.
 
 Raw values stay in memory. Redaction happens when building the shareable `ReportDocument`.
 
@@ -77,18 +77,19 @@ Builds the `ReportDocument` from findings and renders it.
 
 ## Sharing without a backend
 
-A report is serialized as JSON, compressed with `lz-string`, and stored in the URL hash:
+Only the collected run parameters travel in the link; the report is recomputed by the share page:
 
 ```text
-https://<host>/webrtc-diag/report#v=1&d=<compressed payload>
+https://<host>/webrtc-diag/report#v=2&d=<compressed parameter tuple>
 ```
 
-Constraints:
-
-- A typical run (12 checks) must compress to under 3,600 characters; see `docs/report-schema.md`.
-- `schemaVersion` is included; unknown versions render a "newer report" notice instead of breaking.
-- The hash never reaches a server in normal navigation, so the report exists only where the link is pasted.
-- Report pages carry `noindex` and do not reference analytics.
+- `report/share.ts` projects a `RunDocument` onto a compact positional tuple (`toSharedParams`): counts and verdicts needed by the rules, masked URLs, masked errors, credential presence flags. Raw addresses, STUN mappings and credentials are dropped.
+- The share page decodes and validates the tuple (`isSharedParams`), rebuilds a `RunDocument` (`fromSharedParams`) and runs the same deterministic `evaluateRules()` + `buildReport()` pipeline, so the shared view always matches the sender's run.
+- Constraints:
+  - A typical run (12 checks) compresses to about 600 characters; the budget is 1,000 characters; see `docs/report-schema.md`.
+  - The fragment version is included; `v=1` links (which stored the finished report) still decode, and newer versions show a "newer report" notice instead of breaking.
+  - The hash never reaches a server in normal navigation, so the report exists only where the link is pasted.
+  - Report pages carry `noindex` and do not reference analytics.
 
 When report size or usability justifies it, an optional serverless short-link store (Workers + KV) can be added without changing the document format.
 

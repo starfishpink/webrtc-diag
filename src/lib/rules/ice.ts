@@ -1,5 +1,11 @@
+import type { IceResult } from '../normalize/types';
 import { ruleMessages } from './messages';
 import type { Rule } from './types';
+
+function gatheredCount(ice: IceResult): number {
+  const { host, srflx, prflx, relay } = ice.counts;
+  return host + srflx + prflx + relay;
+}
 
 export const iceRules: Rule[] = [
   // Public (srflx) address discovered through STUN.
@@ -37,7 +43,7 @@ export const iceRules: Rule[] = [
       evidence: {
         stunServersConfigured: run.inputs.stun.length,
         srflxCandidates: 0,
-        gatheredCandidates: ice.candidates.length,
+        gatheredCandidates: gatheredCount(ice),
         gatheringCompleted: ice.completed,
         timedOut: ice.timedOut,
       },
@@ -48,11 +54,10 @@ export const iceRules: Rule[] = [
   (run) => {
     const ice = run.ice;
     if (!ice) return null;
-    const host = ice.candidates.filter((candidate) => candidate.type === 'host');
-    if (host.length === 0) return null;
-    const mdns = host.filter((candidate) => candidate.address.toLowerCase().endsWith('.local'));
-    if (mdns.length === 0) return null;
-    const all = mdns.length === host.length;
+    const host = ice.counts.host;
+    const mdns = ice.mdnsHostCandidates;
+    if (host === 0 || mdns === 0) return null;
+    const all = mdns === host;
     const m = ruleMessages(run.locale).ice;
     return {
       id: 'ice.mdns-host',
@@ -61,7 +66,7 @@ export const iceRules: Rule[] = [
       title: m.mdnsTitle,
       conclusion: all ? m.mdnsConclusionAll : m.mdnsConclusionSome,
       advice: null,
-      evidence: { hostCandidates: host.length, mdnsHostCandidates: mdns.length },
+      evidence: { hostCandidates: host, mdnsHostCandidates: mdns },
     };
   },
 
@@ -80,7 +85,7 @@ export const iceRules: Rule[] = [
       evidence: {
         timeoutMs: ice.timeoutMs,
         durationMs: ice.durationMs,
-        gatheredCandidates: ice.candidates.length,
+        gatheredCandidates: gatheredCount(ice),
       },
     };
   },

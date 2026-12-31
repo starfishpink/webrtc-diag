@@ -71,11 +71,17 @@ These exist because wrong-but-confident wording is worse than no tool:
 | codec | `codec.unavailable` | capability lists empty | skip | Capabilities were not exposed |
 | codec | `codec.vp8-missing` | `video/vp8` absent | warn | VP8 is not in the send capabilities |
 | codec | `codec.opus-missing` | `audio/opus` absent | warn | Opus is not in the send capabilities |
-| media | `media.devices-ok` | permission granted, at least one input | pass | Devices were detected |
-| media | `media.no-devices` | permission granted, zero inputs | warn | No audio or video input devices were listed |
-| media | `media.permission-denied` | permission denied | skip | Device availability was not measured |
-| media | `media.error` | capture request errored | warn | The device check failed with a browser error |
+| media | `media.audio` | microphone probe granted, ≥1 input | pass | Microphone access granted; input count reported |
+| media | `media.audio` | microphone probe not found | warn | No microphone detected (not reported as a permission error) |
+| media | `media.audio` | microphone permission denied | skip | Microphone availability was not measured |
+| media | `media.audio` | microphone probe errored | warn | Requesting the microphone failed with a browser error |
+| media | `media.video` | camera probe granted, ≥1 input | pass | Camera access granted; input count reported |
+| media | `media.video` | camera probe not found | warn | No camera detected (not reported as a permission error) |
+| media | `media.video` | camera permission denied | skip | Camera availability was not measured |
+| media | `media.video` | camera probe errored | warn | Requesting the camera failed with a browser error |
 | media | `media.not-run` | device check not requested | skip | — |
+
+Microphone and camera are probed separately (`collectMediaDevices()` first tries one combined `getUserMedia` request, then falls back to two single-kind requests when the combined request fails for a reason other than denial). This is why a machine without a camera reports `media.video` as "no camera" while `media.audio` can still pass. Evidence always carries `device`, `state`, `inputCount`, and `error` (masked).
 
 `<t>` is `udp`, `tcp` or `tls`; only configured transports produce findings.
 

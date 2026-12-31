@@ -55,6 +55,9 @@ export function makeIce(overrides: Partial<IceResult> = {}): IceResult {
     ...overrides,
     candidates,
     counts: overrides.counts ?? countCandidates(candidates),
+    mdnsHostCandidates:
+      overrides.mdnsHostCandidates ??
+      candidates.filter((c) => c.type === 'host' && c.address.toLowerCase().endsWith('.local')).length,
   };
 }
 
