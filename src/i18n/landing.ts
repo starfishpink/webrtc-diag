@@ -25,7 +25,6 @@ export interface LandingContent {
     title: string;
     lead: string;
     steps: Array<{ title: string; body: string }>;
-    callout: { title: string; items: string[] };
   };
   privacy: {
     title: string;
@@ -113,14 +112,6 @@ const en: LandingContent = {
         body: 'The report prints to PDF, downloads as JSON, or travels as a compact link fragment that never touches a server. The same JSON or share link from another device can be imported to compare two reports side by side.',
       },
     ],
-    callout: {
-      title: 'Honest wording is part of the product',
-      items: [
-        'NAT type is always an inference — “looks symmetric”, never “is symmetric”.',
-        'Loopback results are labelled a browser baseline, never “internet speed”.',
-        'If a value was not observed, the report says so; a likely cause goes in the advice, not the conclusion.',
-      ],
-    },
   },
   privacy: {
     title: 'Privacy by default',
@@ -264,14 +255,6 @@ const zh: LandingContent = {
         body: '报告可以打印为 PDF、下载为 JSON，或通过一段精简的链接 fragment 分享，全程不经过服务器。对方发来的报告 JSON 或分享链接也可以导入，在本机把两份报告并排对比。',
       },
     ],
-    callout: {
-      title: '措辞严谨本身就是产品的一部分',
-      items: [
-        'NAT 类型始终只是推断——说“看起来是对称型”，绝不说“一定是对称型”。',
-        '回环结果会明确标注为浏览器基线，绝不说成“网速”。',
-        '没有观测到的值会如实说明；可能的原因写在建议里，而不是结论里。',
-      ],
-    },
   },
   privacy: {
     title: '默认保护隐私',
