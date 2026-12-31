@@ -9,6 +9,28 @@ export interface LoopbackOptions {
   signal?: AbortSignal;
 }
 
+/** Generic two-peer DataChannel echo test options. */
+export interface PeerEchoOptions extends LoopbackOptions {
+  /** ICE servers used by both peer connections (default none). */
+  iceServers?: RTCIceServer[];
+  /** ICE transport policy for both peers (default `all`). */
+  iceTransportPolicy?: RTCIceTransportPolicy;
+}
+
+export interface PeerEchoResult {
+  ok: boolean;
+  rttMs: number | null;
+  messages: number;
+  bytes: number;
+  throughputMbps: number | null;
+  error: string | null;
+  timedOut: boolean;
+  durationMs: number;
+  localCandidateType: string | null;
+  remoteCandidateType: string | null;
+  protocol: string | null;
+}
+
 const CHUNK_BYTES = 16 * 1024;
 /** Keep at most this much queued in the SCTP send buffer. */
 const BUFFER_HIGH_WATER = 1024 * 1024;
@@ -17,12 +39,68 @@ const now = (): number => (typeof performance !== 'undefined' ? performance.now(
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const round = (value: number, digits = 2) => Number(value.toFixed(digits));
 
+interface SelectedPair {
+  localCandidateType: string | null;
+  remoteCandidateType: string | null;
+  protocol: string | null;
+}
+
+interface PairReport {
+  type?: string;
+  state?: string;
+  nominated?: boolean;
+  selectedCandidatePairId?: string;
+  localCandidateId?: string;
+  remoteCandidateId?: string;
+}
+
+/**
+ * Reads the selected candidate pair from getStats so callers can tell whether
+ * traffic really went through a relay or stayed on a direct path. Best effort:
+ * returns nulls when the browser does not expose the pair.
+ */
+async function readSelectedPair(pc: RTCPeerConnection): Promise<SelectedPair> {
+  const empty: SelectedPair = { localCandidateType: null, remoteCandidateType: null, protocol: null };
+  try {
+    const stats = await pc.getStats();
+    let pairId: string | null = null;
+    stats.forEach((report: PairReport) => {
+      if (report.type === 'transport' && typeof report.selectedCandidatePairId === 'string') {
+        pairId = report.selectedCandidatePairId;
+      }
+    });
+    let pair = pairId ? (stats.get(pairId) as PairReport | undefined) : undefined;
+    if (!pair) {
+      stats.forEach((report: PairReport) => {
+        if (report.type !== 'candidate-pair' || report.state !== 'succeeded') return;
+        if (!pair || (report.nominated && !pair.nominated)) pair = report;
+      });
+    }
+    if (!pair) return empty;
+    const local = pair.localCandidateId ? (stats.get(pair.localCandidateId) as PairReport & { candidateType?: string; protocol?: string }) : undefined;
+    const remote = pair.remoteCandidateId ? (stats.get(pair.remoteCandidateId) as PairReport & { candidateType?: string; protocol?: string }) : undefined;
+    return {
+      localCandidateType: typeof local?.candidateType === 'string' ? local.candidateType : null,
+      remoteCandidateType: typeof remote?.candidateType === 'string' ? remote.candidateType : null,
+      protocol:
+        typeof local?.protocol === 'string'
+          ? local.protocol
+          : typeof remote?.protocol === 'string'
+            ? remote.protocol
+            : null,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 /**
  * Connects two peer connections in the same page over a DataChannel and
- * measures round-trip time and throughput. The result is a browser-stack
- * baseline only; it says nothing about the network path between two devices.
+ * measures round-trip time and throughput. With `iceServers` + a `relay`
+ * policy the same routine also verifies that traffic can actually traverse a
+ * TURN relay.
  */
-export function runLoopback(options: LoopbackOptions): Promise<LoopbackResult> {
+export function runPeerEcho(options: PeerEchoOptions): Promise<PeerEchoResult> {
   const startedAt = now();
   const samples = options.rttSamples ?? 10;
   const payloadBytes = options.payloadBytes ?? 512 * 1024;
@@ -34,18 +112,22 @@ export function runLoopback(options: LoopbackOptions): Promise<LoopbackResult> {
   let settled = false;
 
   return new Promise((resolve) => {
-    const build = (partial: Partial<LoopbackResult>): LoopbackResult => ({
+    const build = (partial: Partial<PeerEchoResult>): PeerEchoResult => ({
       ok: false,
       rttMs: null,
       messages: 0,
       bytes: 0,
       throughputMbps: null,
       error: null,
+      timedOut: false,
       durationMs: round(now() - startedAt),
+      localCandidateType: null,
+      remoteCandidateType: null,
+      protocol: null,
       ...partial,
     });
 
-    const finish = (partial: Partial<LoopbackResult>) => {
+    const finish = (partial: Partial<PeerEchoResult>) => {
       if (settled) return;
       settled = true;
       if (timer !== null) clearTimeout(timer);
@@ -74,12 +156,16 @@ export function runLoopback(options: LoopbackOptions): Promise<LoopbackResult> {
       return;
     }
     options.signal?.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => finish({ error: 'timeout' }), options.timeoutMs);
+    timer = setTimeout(() => finish({ error: 'timeout', timedOut: true }), options.timeoutMs);
 
     void (async () => {
       try {
-        pc1 = new RTCPeerConnection({ iceServers: [] });
-        pc2 = new RTCPeerConnection({ iceServers: [] });
+        const config: RTCConfiguration = {
+          iceServers: options.iceServers ?? [],
+          iceTransportPolicy: options.iceTransportPolicy ?? 'all',
+        };
+        pc1 = new RTCPeerConnection(config);
+        pc2 = new RTCPeerConnection(config);
         pc1.onicecandidate = (event) => {
           if (event.candidate) void pc2?.addIceCandidate(event.candidate).catch(() => undefined);
         };
@@ -121,6 +207,8 @@ export function runLoopback(options: LoopbackOptions): Promise<LoopbackResult> {
         await opened;
 
         if (settled) return;
+
+        const pair = await readSelectedPair(pc1);
 
         // --- round-trip time -------------------------------------------------
         const pending = new Map<string, { sentAt: number; resolve: (rtt: number) => void }>();
@@ -176,10 +264,28 @@ export function runLoopback(options: LoopbackOptions): Promise<LoopbackResult> {
           messages: rtts.length,
           bytes: receivedBytes,
           throughputMbps: round(throughputMbps),
+          ...pair,
         });
       } catch (error) {
         finish({ error: error instanceof Error ? error.message : String(error) });
       }
     })();
   });
+}
+
+/**
+ * Browser-stack baseline: two local peer connections with no ICE servers.
+ * The result says nothing about the network path between two devices.
+ */
+export async function runLoopback(options: LoopbackOptions): Promise<LoopbackResult> {
+  const echo = await runPeerEcho({ ...options, iceServers: [], iceTransportPolicy: 'all' });
+  return {
+    ok: echo.ok,
+    rttMs: echo.rttMs,
+    messages: echo.messages,
+    bytes: echo.bytes,
+    throughputMbps: echo.throughputMbps,
+    error: echo.error,
+    durationMs: echo.durationMs,
+  };
 }

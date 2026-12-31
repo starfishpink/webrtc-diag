@@ -89,6 +89,24 @@ export function makeNat(overrides: Partial<NatResult> = {}): NatResult {
   };
 }
 
+export function makeRelay(overrides: Partial<NonNullable<TurnProbeResult['relay']>> = {}): NonNullable<TurnProbeResult['relay']> {
+  return {
+    ok: true,
+    rttMs: 24.5,
+    messages: 10,
+    bytes: 524288,
+    throughputMbps: 18.2,
+    localCandidateType: 'relay',
+    remoteCandidateType: 'relay',
+    protocol: 'udp',
+    error: null,
+    timedOut: false,
+    timeoutMs: 12000,
+    durationMs: 1800,
+    ...overrides,
+  };
+}
+
 export function makeProbe(overrides: Partial<TurnProbeResult> = {}): TurnProbeResult {
   return {
     transport: 'udp',
@@ -100,6 +118,7 @@ export function makeProbe(overrides: Partial<TurnProbeResult> = {}): TurnProbeRe
     timeoutMs: 10000,
     durationMs: 1500,
     fatalError: null,
+    relay: null,
     ...overrides,
   };
 }

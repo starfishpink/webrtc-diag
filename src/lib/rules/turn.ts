@@ -111,6 +111,57 @@ function evaluateProbe(probe: TurnProbeResult, m: RuleMessages['turn']): Finding
   };
 }
 
+/** End-to-end relay evidence, present when a relay candidate was actually tested. */
+function evaluateRelay(probe: TurnProbeResult, m: RuleMessages['turn']): Finding | null {
+  const relay = probe.relay;
+  if (!relay) return null;
+
+  const transport = probe.transport;
+  const label = LABEL[transport];
+  const url = probe.urls.map(maskUrl).join(' ');
+  const baseEvidence = { transport, url };
+
+  if (relay.ok) {
+    return {
+      id: `turn.relay-e2e-ok.${transport}`,
+      group: 'turn',
+      status: 'pass',
+      title: m.relayTestOkTitle(label),
+      conclusion: m.relayTestOkConclusion(label, relay.rttMs ?? 0, relay.throughputMbps ?? 0),
+      advice: null,
+      evidence: {
+        ...baseEvidence,
+        rttMs: relay.rttMs,
+        messages: relay.messages,
+        bytes: relay.bytes,
+        throughputMbps: relay.throughputMbps,
+        localCandidate: relay.localCandidateType,
+        remoteCandidate: relay.remoteCandidateType,
+        protocol: relay.protocol,
+      },
+    };
+  }
+
+  const detail = relay.timedOut ? null : maskText(relay.error ?? 'unknown error');
+  return {
+    id: `turn.relay-e2e-fail.${transport}`,
+    group: 'turn',
+    status: 'fail',
+    title: m.relayTestFailTitle(label),
+    conclusion:
+      detail === null ? m.relayTestTimeoutConclusion(label) : m.relayTestFailConclusion(label, detail),
+    advice: m.relayTestFailAdvice,
+    evidence: {
+      ...baseEvidence,
+      timedOut: relay.timedOut,
+      error: detail,
+      localCandidate: relay.localCandidateType,
+      remoteCandidate: relay.remoteCandidateType,
+      protocol: relay.protocol,
+    },
+  };
+}
+
 export const turnRules: Rule[] = [
   (run): Finding | Finding[] | null => {
     // Nothing was probed when the environment cannot run WebRTC at all.
@@ -139,7 +190,12 @@ export const turnRules: Rule[] = [
       };
     }
 
-    const findings: Finding[] = run.turn.map((probe) => evaluateProbe(probe, m));
+    const findings: Finding[] = [];
+    for (const probe of run.turn) {
+      findings.push(evaluateProbe(probe, m));
+      const relayFinding = evaluateRelay(probe, m);
+      if (relayFinding) findings.push(relayFinding);
+    }
     if (findings.length === 0) {
       findings.push({
         id: 'turn.no-valid-url',

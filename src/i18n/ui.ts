@@ -1,3 +1,4 @@
+import type { CompareTone } from '../lib/compare/compare';
 import type { CheckGroup, FindingStatus, Locale } from '../lib/normalize/types';
 
 /**
@@ -23,7 +24,7 @@ export interface UiStrings {
     description: string;
   };
   test: {
-    stages: Record<'env' | 'ice' | 'nat' | 'turn' | 'capabilities' | 'loopback' | 'media', string>;
+    stages: Record<'env' | 'ice' | 'nat' | 'turn' | 'turnRelay' | 'capabilities' | 'loopback' | 'media', string>;
     stunLabel: string;
     stunHint: string;
     turnLabel: string;
@@ -92,6 +93,45 @@ export interface UiStrings {
     title: string;
     description: string;
   };
+  compare: {
+    title: string;
+    intro: string;
+    importLabel: string;
+    fileButton: string;
+    orPaste: string;
+    pastePlaceholder: string;
+    compareButton: string;
+    clearButton: string;
+    privacyNote: string;
+    errors: Record<
+      | 'empty'
+      | 'invalid-json'
+      | 'not-report'
+      | 'damaged-link'
+      | 'unsupported-link-version'
+      | 'file-too-large'
+      | 'file-read-error',
+      string
+    >;
+    baseLabel: string;
+    peerLabel: string;
+    importedFrom: (source: 'json' | 'link') => string;
+    removeImported: string;
+    browserLabel: string;
+    timeLabel: string;
+    stunLabel: string;
+    turnLabel: string;
+    none: string;
+    same: string;
+    different: string;
+    languageNote: (peerLocale: Locale) => string;
+    headline: (differing: number, total: number) => string;
+    allSame: string;
+    summaryLabels: Record<'worse' | 'better' | 'changed' | 'onlyA' | 'onlyB' | 'same', string>;
+    toneLabels: Record<CompareTone, string>;
+    onlyDiff: string;
+    evidenceChanges: string;
+  };
 }
 
 const en: UiStrings = {
@@ -117,6 +157,7 @@ const en: UiStrings = {
       ice: 'ICE candidate gathering',
       nat: 'NAT comparison (two STUN lookups)',
       turn: 'TURN relay probes (UDP / TCP / TLS)',
+      turnRelay: 'TURN relay traffic test',
       capabilities: 'Codec capabilities',
       loopback: 'Loopback baseline',
       media: 'Device check',
@@ -217,6 +258,61 @@ const en: UiStrings = {
     title: 'Shared WebRTC diagnostic report',
     description: 'A WebRTC diagnostic report shared from WebRTC Diag.',
   },
+  compare: {
+    title: 'Compare with another report',
+    intro:
+      'Ask the other person to run the diagnostic on their device, then send you the JSON file from "Download JSON" — or just paste their share link. Both reports are compared in this browser and the imported report is never uploaded.',
+    importLabel: 'The other person’s report',
+    fileButton: 'Choose JSON file',
+    orPaste: 'or paste a report JSON / share link',
+    pastePlaceholder: 'Paste the exported report JSON or a share link (https://…/report#v=3&d=…)',
+    compareButton: 'Compare reports',
+    clearButton: 'Clear',
+    privacyNote: 'The imported report stays in this tab only.',
+    errors: {
+      empty: 'Paste a report JSON or share link first.',
+      'invalid-json': 'That looks like JSON but it could not be parsed. Make sure the whole file was copied.',
+      'not-report': 'This is not a WebRTC Diag report. Use the file from "Download JSON" or a share link.',
+      'damaged-link': 'The share link is damaged or incomplete. Ask for a fresh link or the JSON file.',
+      'unsupported-link-version': 'That share link was created by a newer version of this tool than this page.',
+      'file-too-large': 'That file is larger than 2 MB and does not look like a diagnostic report.',
+      'file-read-error': 'The file could not be read. Try copying its text into the box instead.',
+    },
+    baseLabel: 'This report',
+    peerLabel: 'Imported report',
+    importedFrom: (source) =>
+      source === 'json' ? 'Parsed from the report JSON' : 'Rebuilt from the share link',
+    removeImported: 'Remove imported report',
+    browserLabel: 'Browser',
+    timeLabel: 'Generated',
+    stunLabel: 'STUN',
+    turnLabel: 'TURN',
+    none: 'none',
+    same: 'same',
+    different: 'different',
+    languageNote: (peerLocale) =>
+      `The imported report was generated in ${peerLocale === 'zh' ? 'Chinese' : 'English'}; its finding titles keep that language.`,
+    headline: (differing, total) => `Of ${total} checks across both reports, ${differing} differ.`,
+    allSame: 'No differences: both reports produced the same checks and evidence.',
+    summaryLabels: {
+      worse: 'worse',
+      better: 'improved',
+      changed: 'evidence changed',
+      onlyA: 'only in this report',
+      onlyB: 'only in imported',
+      same: 'same',
+    },
+    toneLabels: {
+      worse: 'Worse',
+      better: 'Improved',
+      changed: 'Changed',
+      same: 'Same',
+      'only-a': 'Only in this report',
+      'only-b': 'Only in imported report',
+    },
+    onlyDiff: 'Show differences only',
+    evidenceChanges: 'Evidence differences',
+  },
 };
 
 const zh: UiStrings = {
@@ -242,6 +338,7 @@ const zh: UiStrings = {
       ice: 'ICE 候选收集',
       nat: 'NAT 对比（两次 STUN 查询）',
       turn: 'TURN 中继探测（UDP / TCP / TLS）',
+      turnRelay: 'TURN 中继转发实测',
       capabilities: '编解码器能力',
       loopback: '回环基线',
       media: '设备检查',
@@ -334,6 +431,60 @@ const zh: UiStrings = {
   reportPage: {
     title: '分享的 WebRTC 诊断报告',
     description: '由 WebRTC Diag 分享的 WebRTC 诊断报告。',
+  },
+  compare: {
+    title: '与另一份报告对比',
+    intro:
+      '让对方在出问题的设备上运行一次诊断，点击报告右上角的“下载 JSON”把文件发给你，或者直接粘贴对方的分享链接。两份报告都在本机浏览器里对比，导入的报告不会上传。',
+    importLabel: '对方报告',
+    fileButton: '选择 JSON 文件',
+    orPaste: '或粘贴报告 JSON / 分享链接',
+    pastePlaceholder: '粘贴导出的报告 JSON，或分享链接（https://…/report#v=3&d=…）',
+    compareButton: '开始对比',
+    clearButton: '清空',
+    privacyNote: '导入的报告只保留在当前标签页中。',
+    errors: {
+      empty: '请先粘贴报告 JSON 或分享链接。',
+      'invalid-json': '内容看起来像 JSON，但解析失败。请确认整个文件都已复制完整。',
+      'not-report': '这不是 WebRTC Diag 的报告。请使用“下载 JSON”导出的文件，或粘贴分享链接。',
+      'damaged-link': '分享链接已损坏或不完整，请让对方重新发送链接或 JSON 文件。',
+      'unsupported-link-version': '这个分享链接由更新版本的工具生成，当前页面还无法读取。',
+      'file-too-large': '文件超过 2 MB，看起来不是一份诊断报告。',
+      'file-read-error': '文件读取失败，可以尝试把文件里的文本直接粘贴到输入框。',
+    },
+    baseLabel: '当前报告',
+    peerLabel: '导入的报告',
+    importedFrom: (source) => (source === 'json' ? '来自报告 JSON' : '由分享链接重算'),
+    removeImported: '移除导入的报告',
+    browserLabel: '浏览器',
+    timeLabel: '生成时间',
+    stunLabel: 'STUN',
+    turnLabel: 'TURN',
+    none: '无',
+    same: '一致',
+    different: '不同',
+    languageNote: (peerLocale) =>
+      `导入的报告生成时使用的是${peerLocale === 'zh' ? '中文' : '英文'}，其检查标题保持该语言。`,
+    headline: (differing, total) => `两份报告合并后共 ${total} 项检查，其中 ${differing} 项存在差异。`,
+    allSame: '没有差异：两份报告的检查结果和证据完全一致。',
+    summaryLabels: {
+      worse: '项变差',
+      better: '项改善',
+      changed: '项证据变化',
+      onlyA: '项仅当前报告',
+      onlyB: '项仅导入报告',
+      same: '项一致',
+    },
+    toneLabels: {
+      worse: '变差',
+      better: '改善',
+      changed: '变化',
+      same: '一致',
+      'only-a': '仅当前报告',
+      'only-b': '仅导入报告',
+    },
+    onlyDiff: '仅显示差异项',
+    evidenceChanges: '证据差异',
   },
 };
 

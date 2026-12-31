@@ -2,7 +2,7 @@
 
 [![在线体验](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-starfishpink.github.io%2Fwebrtc--diag-brightgreen)](https://starfishpink.github.io/webrtc-diag/zh/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-75%20passing-brightgreen.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-99%20passing-brightgreen.svg)](tests)
 [![Status](https://img.shields.io/badge/status-early%20alpha-orange.svg)](#状态)
 [![Astro + Vue](https://img.shields.io/badge/Astro%207%20%2B%20Vue%203-TypeScript-1f5fd6.svg)](https://astro.build)
 
@@ -28,13 +28,14 @@ WebRTC Diag 把支持工程师手工会做的检查跑一遍，用确定性规�
 - **零后端** —— 纯静态站点，所有逻辑在客户端运行；无账号、无 Cookie、无埋点。
 - **ICE 与 STUN** —— 候选收集、`srflx` 发现、mDNS 主机候选识别、`onicecandidateerror` 错误码（如 `401` / `438`）以及收集超时。
 - **NAT 行为** —— 对比两个 STUN 服务器对同一本地端口返回的映射端口，推断锥型或对称型 NAT（仅作推断，不下绝对结论）。
-- **TURN 可达性** —— 分别通过 UDP、TCP、TLS 做中继分配探测，区分凭据失败、DNS 失败、服务器错误和不可达。
+- **TURN 可达性与中继转发** —— 分别通过 UDP、TCP、TLS 做中继分配探测，对凭据失败、DNS 失败、服务器错误和不可达给出不同结论。当分配成功时，再用两个只走中继的对等连接通过 TURN 服务器交换 DataChannel 流量，验证转发确实可用（往返时延、吞吐与选中的候选对类型）。
 - **编解码器能力** —— 视频/音频发送能力，包括 VP8 / Opus 检查。
 - **回环基线** —— 同页面两个对等连接之间的 DataChannel 往返时延与吞吐，明确标注为浏览器协议栈基线，不代表网速。
 - **设备检查（可选）** —— 麦克风与摄像头分别探测，没有摄像头时会报告“未检测到摄像头”，而不是误判为权限问题或泛化失败。
-- **确定性规则引擎** —— 17 个规则函数、40 个稳定 finding id，核心链路不接 AI；结论可复现、有单元测试。
+- **确定性规则引擎** —— 17 个规则函数、46 个稳定 finding id，核心链路不接 AI；结论可复现、有单元测试。
 - **中英双语** —— 界面、落地页和报告文案均支持中英文（`/` 与 `/zh/`）。
 - **可分享报告** —— 可打印/导出 PDF、下载 JSON，或分享一条只携带打码后运行参数的短链接；分享页会用这些参数重算报告。
+- **双报告对比** —— 导入对方导出的报告 JSON 或分享链接，得到逐项对比：同一检查对齐（TURN 结果按传输方式配对）、按严重程度标出状态变化、证据差异，以及运行环境与输入参数差异。对比全程在浏览器本地完成。
 
 ## 检查内容
 
@@ -44,7 +45,7 @@ WebRTC Diag 把支持工程师手工会做的检查跑一遍，用确定性规�
 | ICE 候选收集 | 是否出现 host、`srflx`、`relay` 候选，以及哪些 STUN 服务器有响应 |
 | 候选错误 | `onicecandidateerror` 错误码，如 `401` / `438`（TURN 凭据）或超时 |
 | NAT 行为 | 网络看起来是锥型还是对称型，由同一本地端口的两次 STUN 查询推断 |
-| TURN 可达性 | UDP / TCP / TLS 的中继分配结果，按失败原因分别给出结论 |
+| TURN 可达性 | UDP / TCP / TLS 的中继分配结果，以及经中继的 DataChannel 端到端转发实测；不同失败原因分别给出结论 |
 | 回环媒体路径 | 本地两个对等连接之间的 DataChannel 往返时延与吞吐 |
 | 编解码器能力 | 当前浏览器可发送的格式：VP8、VP9、AV1、Opus 等 |
 | 设备检查（可选） | 仅在用户授权后检测麦克风与摄像头可用性 |
@@ -64,7 +65,7 @@ getUserMedia(opt) ─┘                                                  ├─
 1. **采集** —— 只调用标准浏览器 API，原始地址只保留在内存中。
 2. **归一化** —— 把事件折叠成一份类型化的 `RunDocument`。
 3. **判定** —— 确定性规则把它转成 findings：状态、结论、建议与证据。
-4. **渲染与分享** —— 报告在本地渲染。分享链接只存一个紧凑的打码参数元组（`v=2`）；打开分享页时用参数还原 `RunDocument`、重跑同一套规则，重建出完全一致的报告。旧的 `v=1` 报告链接仍可解码。
+4. **渲染与分享** —— 报告在本地渲染。分享链接只存一个紧凑的打码参数元组（`v=3`）；打开分享页时用参数还原 `RunDocument`、重跑同一套规则，重建出完全一致的报告。旧的 `v=1` 报告链接与 `v=2` 参数链接仍可解码。对方导出的 JSON 或分享链接可以直接导入，与本机报告并排对比。
 
 核心链路刻意不接 AI——原因见 [docs/architecture.md](docs/architecture.md)。
 
@@ -92,14 +93,15 @@ npm run dev        # 本地开发服务器，通常是 http://localhost:4321/web
 | `npm run dev` | 启动 Astro 开发服务器 |
 | `npm run build` | 构建静态站点到 `dist/` |
 | `npm run preview` | 本地预览生产构建 |
-| `npm test` | 运行 Vitest 测试（75 个用例） |
+| `npm test` | 运行 Vitest 测试（99 个用例） |
 | `npm run typecheck` | 对 TypeScript 核心与测试做类型检查（`tsc --noEmit`） |
 
 ## 测试
 
-- `tests/rules.test.ts` —— 规则用例、措辞断言、不变量（`validateFindings`）、确定性、中文文案，以及设备探测的各个分支。
-- `tests/report.test.ts` —— 脱敏、报告构建、分享参数往返、旧 `v=1` 链接兼容、体积预算、损坏/篡改负载、语言字段处理。
-- `tests/collect.test.ts` —— 候选解析、传输方式分类、ICE 服务器分组、IP/URL/文本打码。
+- `tests/rules.test.ts` —— 规则用例、措辞断言、不变量（`validateFindings`）、确定性、中文文案、设备探测的各个分支，以及 TURN 中继转发实测的结论分支。
+- `tests/report.test.ts` —— 脱敏、报告构建、分享参数往返（含中继转发结果）、旧 `v=1` / `v=2` 链接兼容、体积预算、损坏/篡改负载、语言字段处理、报告 JSON 校验。
+- `tests/compare.test.ts` —— 检查对齐、状态/证据差异、元信息差异、JSON 与分享链接导入、导入失败原因。
+- `tests/collect.test.ts` —— 候选解析、传输方式分类、ICE 服务器分组、中继转发测试编排、IP/URL/文本打码。
 
 ```bash
 npm test
@@ -122,11 +124,12 @@ webrtc-diag/
 ├─ src/
 │  ├─ pages/                      # Astro 页面：index、report、zh/index、zh/report
 │  ├─ layouts/Base.astro          # 公共外壳、语言切换、元信息
-│  ├─ components/                 # Landing.astro + Vue 岛屿（工具、报告、分享报告）
+│  ├─ components/                 # Landing.astro + Vue 岛屿（工具、报告、对比、分享报告）
 │  ├─ i18n/                       # 中英文界面与落地页文案
 │  ├─ styles/global.css
 │  └─ lib/                        # 与框架无关的 TypeScript 核心
 │     ├─ collect/                 # 浏览器 API 封装与纯函数辅助
+│     ├─ compare/                 # 报告导入与双报告对比
 │     ├─ normalize/types.ts       # RunDocument、Finding、ReportDocument
 │     ├─ rules/                   # 规则表、引擎、不变量、双语文案
 │     └─ report/                  # 脱敏、构建、分享参数编码
@@ -157,7 +160,8 @@ webrtc-diag/
 - 各浏览器暴露的内部字段不同：字段名和错误码以浏览器实际提供的为准，缺失的值会报告为“未观测到”，而不是猜测。
 - NAT 类型来自两次 STUN 查询的推断；浏览器不会发送 RFC 5780 change-request 探测。
 - 回环测试只衡量本机浏览器协议栈，不代表公网速度。
-- 已知缺口：`.vue` 文件尚未接入静态类型检查（`vue-tsc` 与当前 TypeScript 7 工具链不兼容）；真实 coturn 成功路径以及 Firefox/Safari 的人工验证仍记录在 [docs/development.md](docs/development.md)。
+- TURN 中继转发实测把两个对等连接都放在同一个浏览器标签页里、经由配置的 TURN 服务器互通，验证的是分配、权限与转发链路，不是网速测试，也不是跨设备通话测试。
+- 已知缺口：`.vue` 文件尚未接入静态类型检查（`vue-tsc` 与当前 TypeScript 7 工具链不兼容）；TURN 中继链路已在 Chromium 中对着本地 TURN 服务器实测通过，真实 coturn 部署以及 Firefox/Safari 的人工验证仍记录在 [docs/development.md](docs/development.md)。
 
 ## 参与贡献
 
@@ -169,7 +173,7 @@ webrtc-diag/
 
 ## 状态
 
-早期 alpha（`0.1.0`）。MVP 已上线：采集器、确定性规则、双语报告页以及无后端的分享链接。短链接与更多浏览器验证属于后续工作。
+早期 alpha（`0.1.0`）。MVP 已上线：采集器（含 TURN 中继转发实测）、确定性规则、双语报告页、无后端的分享链接，以及本地双报告对比。短链接与更多浏览器验证属于后续工作。
 
 ## 许可证
 

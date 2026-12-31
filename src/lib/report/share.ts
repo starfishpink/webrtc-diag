@@ -18,10 +18,12 @@ import { maskText, maskUrl } from './mask';
 /**
  * Fragment format version.
  * - v=1 stored a finished report (kept readable for links shared earlier).
- * - v=2 stores only the collected run parameters in a compact tuple form; the
- *   share page recomputes the findings from them with the deterministic rules.
+ * - v=2 stored only the collected run parameters in a compact tuple form.
+ * - v=3 adds the TURN relay traffic test result to each TURN probe slot.
+ * In every version the share page recomputes the findings with the
+ * deterministic rules (or reuses the stored report for v=1).
  */
-export const SHARE_VERSION = 2;
+export const SHARE_VERSION = 3;
 
 /**
  * Size budget for the `v=2&d=…` fragment, in characters. Typical runs (STUN +
@@ -54,7 +56,23 @@ type ProbeState = MediaProbeResult['state'];
 /** `[state, inputCount, error]` */
 type ProbeWire = [state: ProbeState, inputCount: number | null, error: string | null];
 
-/** `[transport, urls, relayCount, completed, timedOut, timeoutMs, durationMs, fatalError, errors]` */
+/** `[ok, rttMs, messages, bytes, throughputMbps, localCandidate, remoteCandidate, protocol, error, timedOut, timeoutMs, durationMs]` */
+type RelayWire = [
+  ok: Flag,
+  rttMs: number | null,
+  messages: number,
+  bytes: number,
+  throughputMbps: number | null,
+  localCandidateType: string | null,
+  remoteCandidateType: string | null,
+  protocol: string | null,
+  error: string | null,
+  timedOut: Flag,
+  timeoutMs: number,
+  durationMs: number,
+];
+
+/** `[transport, urls, relayCount, completed, timedOut, timeoutMs, durationMs, fatalError, errors, relay]` */
 type TurnWire = [
   transport: TurnProbeResult['transport'],
   urls: string[],
@@ -65,6 +83,7 @@ type TurnWire = [
   durationMs: number,
   fatalError: string | null,
   errors: Array<[errorCode: number | null, errorText: string | null]>,
+  relay: RelayWire | null,
 ];
 
 /**
@@ -196,6 +215,22 @@ export function toSharedParams(run: RunDocument, generatedAt: string): SharedPar
         error.errorCode,
         error.errorText === null ? null : maskText(error.errorText),
       ]),
+      probe.relay
+        ? [
+            flag(probe.relay.ok),
+            probe.relay.rttMs,
+            probe.relay.messages,
+            probe.relay.bytes,
+            probe.relay.throughputMbps,
+            probe.relay.localCandidateType,
+            probe.relay.remoteCandidateType,
+            probe.relay.protocol,
+            probe.relay.error === null ? null : maskText(probe.relay.error),
+            flag(probe.relay.timedOut),
+            probe.relay.timeoutMs,
+            probe.relay.durationMs,
+          ]
+        : null,
     ]),
     run.loopback
       ? [
@@ -292,6 +327,22 @@ export function fromSharedParams(params: SharedParams): RunDocument {
           port: null,
         }),
       ),
+      relay: probe[9]
+        ? {
+            ok: probe[9][0] === 1,
+            rttMs: probe[9][1],
+            messages: probe[9][2],
+            bytes: probe[9][3],
+            throughputMbps: probe[9][4],
+            localCandidateType: probe[9][5],
+            remoteCandidateType: probe[9][6],
+            protocol: probe[9][7],
+            error: probe[9][8],
+            timedOut: probe[9][9] === 1,
+            timeoutMs: probe[9][10],
+            durationMs: probe[9][11],
+          }
+        : null,
     })),
     loopback: loopback
       ? {
@@ -377,6 +428,15 @@ export function decodeShare(fragment: string): DecodeResult {
     };
   }
 
+  // v=2 links predate the TURN relay result slot; upgrade them by appending
+  // `relay: null` to each TURN probe, which reproduces their original findings.
+  if (version === 2) {
+    if (!isValidSharedParams(parsed, 9)) return { ok: false, reason: 'damaged' };
+    const params = (parsed as unknown[]).slice();
+    params[7] = (params[7] as unknown[]).map((probe) => [...(probe as unknown[]), null]);
+    return { ok: true, report: rebuildReport(params as SharedParams) };
+  }
+
   if (!isSharedParams(parsed)) return { ok: false, reason: 'damaged' };
   return { ok: true, report: rebuildReport(parsed) };
 }
@@ -417,8 +477,13 @@ function isProbeWire(value: unknown): boolean {
   );
 }
 
-/** Structural guard for the shared parameter payload decoded from a link. */
+/** Structural guard for the current shared parameter payload (v=3). */
 export function isSharedParams(value: unknown): value is SharedParams {
+  return isValidSharedParams(value, 10);
+}
+
+/** Validates the shared parameter tuple; `probeSlots` is 9 for v=2 and 10 for v=3. */
+function isValidSharedParams(value: unknown, probeSlots: 9 | 10): boolean {
   if (!Array.isArray(value) || value.length !== 11) return false;
   const [generatedAt, locale, aborted, inputs, environment, ice, nat, turn, loopback, capabilities, media] = value;
 
@@ -454,7 +519,7 @@ export function isSharedParams(value: unknown): value is SharedParams {
 
   if (!Array.isArray(turn)) return false;
   for (const probe of turn) {
-    if (!Array.isArray(probe) || probe.length !== 9) return false;
+    if (!Array.isArray(probe) || probe.length !== probeSlots) return false;
     const [transport, urls, relayCount, completed, timedOut, timeoutMs, durationMs, fatalError, errors] = probe;
     if (transport !== 'udp' && transport !== 'tcp' && transport !== 'tls') return false;
     if (!isStringArray(urls) || !isFiniteNumber(relayCount)) return false;
@@ -464,6 +529,17 @@ export function isSharedParams(value: unknown): value is SharedParams {
     for (const error of errors) {
       if (!Array.isArray(error) || error.length !== 2) return false;
       if (!isNullableFiniteNumber(error[0]) || !isNullableString(error[1])) return false;
+    }
+    if (probeSlots === 10) {
+      const relay: unknown = probe[9];
+      if (relay !== null) {
+        if (!Array.isArray(relay) || relay.length !== 12) return false;
+        if (!isFlag(relay[0]) || !isNullableFiniteNumber(relay[1])) return false;
+        if (!isFiniteNumber(relay[2]) || !isFiniteNumber(relay[3]) || !isNullableFiniteNumber(relay[4])) return false;
+        if (!isNullableString(relay[5]) || !isNullableString(relay[6]) || !isNullableString(relay[7])) return false;
+        if (!isNullableString(relay[8]) || !isFlag(relay[9])) return false;
+        if (!isFiniteNumber(relay[10]) || !isFiniteNumber(relay[11])) return false;
+      }
     }
   }
 
@@ -488,9 +564,12 @@ export function isSharedParams(value: unknown): value is SharedParams {
   return true;
 }
 
-/** Structural guard for legacy v=1 payloads (finished reports). */
+const REPORT_GROUPS: ReadonlySet<string> = new Set(['env', 'ice', 'nat', 'turn', 'loopback', 'codec', 'media']);
+const REPORT_STATUSES: ReadonlySet<string> = new Set(['pass', 'warn', 'fail', 'info', 'skip']);
+
+/** Structural guard for reports (used by legacy v=1 links and JSON import). */
 export function isReportDocument(value: unknown): value is ReportDocument {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const report = value as Partial<ReportDocument>;
   if (report.schemaVersion !== SCHEMA_VERSION) return false;
   if (!report.generatedAt || typeof report.generatedAt !== 'string') return false;
@@ -503,17 +582,41 @@ export function isReportDocument(value: unknown): value is ReportDocument {
   ) {
     return false;
   }
-  if (!report.inputs || !Array.isArray(report.inputs.stun) || !Array.isArray(report.inputs.turn)) return false;
+  if (report.environment.secureContext !== undefined && typeof report.environment.secureContext !== 'boolean') {
+    return false;
+  }
+  if (!report.inputs || !isStringArray(report.inputs.stun) || !Array.isArray(report.inputs.turn)) return false;
+  for (const entry of report.inputs.turn) {
+    if (!entry || typeof entry !== 'object') return false;
+    const turnEntry = entry as { urls?: unknown; credential?: unknown };
+    if (typeof turnEntry.urls !== 'string') return false;
+    if (turnEntry.credential !== undefined && turnEntry.credential !== 'masked' && turnEntry.credential !== 'absent') {
+      return false;
+    }
+  }
   if (!Array.isArray(report.checks)) return false;
   if (!report.summary || typeof report.summary !== 'object') return false;
+  for (const key of ['pass', 'warn', 'fail', 'info', 'skip'] as const) {
+    const count = (report.summary as unknown as Record<string, unknown>)[key];
+    if (count !== undefined && !isFiniteNumber(count)) return false;
+  }
 
+  const seen = new Set<string>();
   for (const check of report.checks) {
     if (!check || typeof check !== 'object') return false;
     const finding = check as unknown as Record<string, unknown>;
-    if (typeof finding.id !== 'string' || typeof finding.status !== 'string') return false;
+    if (typeof finding.id !== 'string' || !finding.id || seen.has(finding.id)) return false;
+    seen.add(finding.id);
+    if (typeof finding.group !== 'string' || !REPORT_GROUPS.has(finding.group)) return false;
+    if (typeof finding.status !== 'string' || !REPORT_STATUSES.has(finding.status)) return false;
     if (typeof finding.title !== 'string' || typeof finding.conclusion !== 'string') return false;
     if (finding.advice !== null && typeof finding.advice !== 'string') return false;
-    if (!finding.evidence || typeof finding.evidence !== 'object') return false;
+    if (!finding.evidence || typeof finding.evidence !== 'object' || Array.isArray(finding.evidence)) return false;
+    for (const item of Object.values(finding.evidence as Record<string, unknown>)) {
+      const type = typeof item;
+      if (item !== null && type !== 'string' && type !== 'number' && type !== 'boolean') return false;
+      if (type === 'number' && !Number.isFinite(item)) return false;
+    }
   }
   return true;
 }

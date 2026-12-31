@@ -2,7 +2,7 @@
 
 [![Live demo](https://img.shields.io/badge/live%20demo-starfishpink.github.io%2Fwebrtc--diag-brightgreen)](https://starfishpink.github.io/webrtc-diag/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-75%20passing-brightgreen.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-99%20passing-brightgreen.svg)](tests)
 [![Status](https://img.shields.io/badge/status-early%20alpha-orange.svg)](#status)
 [![Astro + Vue](https://img.shields.io/badge/Astro%207%20%2B%20Vue%203-TypeScript-1f5fd6.svg)](https://astro.build)
 
@@ -28,13 +28,14 @@ WebRTC Diag runs the checks a support engineer would run by hand, applies determ
 - **Zero backend** — static site; everything runs client-side. No accounts, no cookies, no analytics.
 - **ICE & STUN** — candidate gathering, `srflx` discovery, mDNS host detection, `onicecandidateerror` codes such as `401` / `438`, gathering timeouts.
 - **NAT behaviour** — estimates cone-like vs symmetric-like NAT by comparing the mapped ports two STUN servers report for the same local socket (an inference, never a hard verdict).
-- **TURN reachability** — separate relay allocation probes over UDP, TCP and TLS, with distinct findings for auth failure, DNS failure, server errors and unreachable hosts.
+- **TURN reachability & relay traffic** — separate relay allocation probes over UDP, TCP and TLS, with distinct findings for auth failure, DNS failure, server errors and unreachable hosts. When an allocation succeeds, two relay-only peer connections exchange DataChannel traffic through the TURN server to prove forwarding actually works (RTT, throughput and selected candidate pair types).
 - **Codec capabilities** — video/audio send capabilities, including VP8 / Opus checks.
 - **Loopback baseline** — DataChannel round-trip time and throughput between two peer connections in the same page, labelled as a browser-stack baseline, not internet speed.
 - **Device check (opt-in)** — probes microphone and camera separately, so a missing camera is reported as "no camera" rather than a permission error or a generic failure.
-- **Deterministic rule engine** — 17 rule functions, 40 stable finding ids, no AI in the core loop. Findings are reproducible and unit-tested.
+- **Deterministic rule engine** — 17 rule functions, 46 stable finding ids, no AI in the core loop. Findings are reproducible and unit-tested.
 - **Bilingual** — full English and Chinese UI, landing page and report text (`/` and `/zh/`).
 - **Shareable report** — print to PDF, download JSON, or share a compact link that carries only the masked run parameters; the share page recomputes the report from them.
+- **Two-report comparison** — import the other person's exported report JSON or share link to get a side-by-side diff: checks aligned (TURN outcomes per transport), status changes by severity, evidence differences, and environment/input differences. Everything is compared locally in the browser.
 
 ## What it checks
 
@@ -44,7 +45,7 @@ WebRTC Diag runs the checks a support engineer would run by hand, applies determ
 | ICE candidate gathering | Whether host, `srflx` and `relay` candidates appear, and which STUN servers answered |
 | Candidate errors | `onicecandidateerror` codes such as `401` / `438` (TURN credentials) or timeouts |
 | NAT behaviour | Whether the network looks cone-like or symmetric-ish, inferred from two STUN lookups on the same socket |
-| TURN reachability | Relay allocation over `udp`, `tcp` and `tls`, with separate diagnostics per failure mode |
+| TURN reachability | Relay allocation over `udp`, `tcp` and `tls`, plus an end-to-end DataChannel traffic test through the relay, with separate diagnostics per failure mode |
 | Loopback media path | DataChannel RTT and throughput between two local peer connections |
 | Codec capabilities | What this browser can send: VP8, VP9, AV1, Opus and friends |
 | Devices (optional) | Microphone and camera availability, only when the user grants permission |
@@ -64,7 +65,7 @@ getUserMedia(opt) ─┘                                                  ├─
 1. **Collect** — data comes from standard browser APIs only. Raw addresses stay in memory.
 2. **Normalize** — events are folded into one typed `RunDocument`.
 3. **Evaluate** — deterministic rules turn it into findings: status, conclusion, advice and evidence.
-4. **Render & share** — the report is rendered locally. The share link stores only a compact tuple of masked parameters (`v=2`); opening it rebuilds the `RunDocument`, reruns the same rules and produces an identical report. Legacy `v=1` report links still decode.
+4. **Render & share** — the report is rendered locally. The share link stores only a compact tuple of masked parameters (`v=3`); opening it rebuilds the `RunDocument`, reruns the same rules and produces an identical report. Legacy `v=1` report links and `v=2` parameter links still decode. Another person's JSON export or share link can be imported to compare both reports side by side.
 
 AI is intentionally not part of the core loop — see [docs/architecture.md](docs/architecture.md).
 
@@ -92,14 +93,15 @@ npm run dev        # local dev server, usually http://localhost:4321/webrtc-diag
 | `npm run dev` | Start the Astro dev server |
 | `npm run build` | Build the static site into `dist/` |
 | `npm run preview` | Serve the production build locally |
-| `npm test` | Run the Vitest suite (75 tests) |
+| `npm test` | Run the Vitest suite (99 tests) |
 | `npm run typecheck` | Type-check the TypeScript core and tests (`tsc --noEmit`) |
 
 ## Testing
 
-- `tests/rules.test.ts` — rule fixtures, wording assertions, invariants (`validateFindings`), determinism, Chinese localisation, and media probe branches.
-- `tests/report.test.ts` — masking, report building, share parameter round-trips, legacy `v=1` decoding, size budget, malformed/tampered payloads, locale handling.
-- `tests/collect.test.ts` — candidate parsing, transport classification, ICE server grouping, IP/URL/text masking.
+- `tests/rules.test.ts` — rule fixtures, wording assertions, invariants (`validateFindings`), determinism, Chinese localisation, media probe branches, and TURN relay traffic findings.
+- `tests/report.test.ts` — masking, report building, share parameter round-trips (including the relay test result), legacy `v=1` and `v=2` decoding, size budget, malformed/tampered payloads, locale handling, report JSON validation.
+- `tests/compare.test.ts` — check pairing, status/evidence diffs, metadata differences, JSON and share-link import, import error reasons.
+- `tests/collect.test.ts` — candidate parsing, transport classification, ICE server grouping, relay test orchestration, IP/URL/text masking.
 
 ```bash
 npm test
@@ -122,11 +124,12 @@ webrtc-diag/
 ├─ src/
 │  ├─ pages/                      # Astro pages: index, report, zh/index, zh/report
 │  ├─ layouts/Base.astro          # shared shell, language switch, metadata
-│  ├─ components/                 # Landing.astro + Vue islands (tool, report, shared report)
+│  ├─ components/                 # Landing.astro + Vue islands (tool, report, compare, shared report)
 │  ├─ i18n/                       # English and Chinese UI/landing copy
 │  ├─ styles/global.css
 │  └─ lib/                        # framework-agnostic TypeScript core
 │     ├─ collect/                 # browser API wrappers + pure helpers
+│     ├─ compare/                 # report import and two-report comparison
 │     ├─ normalize/types.ts       # RunDocument, Finding, ReportDocument
 │     ├─ rules/                   # rule table, engine, invariants, localised messages
 │     └─ report/                  # masking, build, share parameter encoding
@@ -157,7 +160,8 @@ These are hard requirements of the design, not settings:
 - Browser internals differ: value names and error codes follow what each browser exposes; missing values are reported as not observed rather than guessed.
 - NAT type is an inference from two STUN lookups; the browser does not send RFC 5780 change-request probes.
 - The loopback test measures the local browser stack only, not internet speed.
-- Known gaps: `.vue` files are not statically type-checked (`vue-tsc` is incompatible with the TypeScript 7 toolchain); real coturn happy-path and Firefox/Safari manual passes are still tracked in [docs/development.md](docs/development.md).
+- The TURN relay traffic test puts both peer connections in the same browser tab through the configured TURN server; it verifies allocation, permissions and forwarding, and is not an internet speed test or a two-device call test.
+- Known gaps: `.vue` files are not statically type-checked (`vue-tsc` is incompatible with the TypeScript 7 toolchain); the TURN relay path was verified against a local TURN server in Chromium, while a real coturn deployment and Firefox/Safari manual passes are still tracked in [docs/development.md](docs/development.md).
 
 ## Contributing
 
@@ -169,7 +173,7 @@ Issues and pull requests are welcome. Before opening a PR:
 
 ## Status
 
-Early alpha (`0.1.0`). The MVP is live: collectors, deterministic rules, bilingual report view, and backend-free share links. Short links and further browsers are future work.
+Early alpha (`0.1.0`). The MVP is live: collectors (including the TURN relay traffic test), deterministic rules, bilingual report view, backend-free share links, and local two-report comparison. Short links and further browsers are future work.
 
 ## License
 

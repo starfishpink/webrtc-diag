@@ -6,12 +6,13 @@ import {
   decodeShare,
   encodeShare,
   encodeShareWithinBudget,
+  isReportDocument,
   isSharedParams,
   SHARE_BUDGET_CHARS,
   SHARE_VERSION,
   toSharedParams,
 } from '../src/lib/report/share';
-import { makeProbe, makeRun } from './helpers';
+import { makeProbe, makeRelay, makeRun } from './helpers';
 
 const FIXED_TIME = '2026-12-31T12:00:00.000Z';
 
@@ -32,7 +33,7 @@ function realisticRun() {
       ],
     },
     turn: [
-      makeProbe({ transport: 'udp', relayCount: 1 }),
+      makeProbe({ transport: 'udp', relayCount: 1, relay: makeRelay() }),
       makeProbe({
         transport: 'tcp',
         urls: ['turn:turn.example.com:3478?transport=tcp'],
@@ -255,21 +256,70 @@ describe('share encoding (parameters only)', () => {
 
   it('rejects a payload that decompresses to an unexpected shape', () => {
     const payload = compress({ schemaVersion: 1, hello: 'world' });
-    expect(decodeShare(`#v=2&d=${payload}`)).toEqual({ ok: false, reason: 'damaged' });
+    expect(decodeShare(`#v=${SHARE_VERSION}&d=${payload}`)).toEqual({ ok: false, reason: 'damaged' });
+  });
+
+  it('round-trips the TURN relay traffic test result', () => {
+    const run = realisticRun();
+    const report = buildReportFromRun(run, FIXED_TIME);
+    const relayFinding = report.checks.find((check) => check.id === 'turn.relay-e2e-ok.udp');
+    expect(relayFinding?.status).toBe('pass');
+    expect(relayFinding?.evidence.rttMs).toBe(24.5);
+
+    const decoded = decodeShare(`#${encodeShare(run, FIXED_TIME)}`);
+    expect(decoded).toEqual({ ok: true, report });
   });
 
   it('rejects malformed shared parameters instead of throwing', () => {
     const params = toSharedParams(realisticRun(), FIXED_TIME);
+    const turnProbe = (params[7] as unknown[])[0] as unknown[];
+    const badRelay = [...turnProbe.slice(0, 9), ['yes', 1, 2]];
     const cases: unknown[][] = [
       params.map((slot, index) => (index === 5 ? [1, 2, 3] : slot)),
       params.map((slot, index) => (index === 1 ? 'fr' : slot)),
       params.map((slot, index) => (index === 10 ? [1, ['granted'], ['granted', 1, null]] : slot)),
       params.map((slot, index) => (index === 3 ? [['stun:x'], [['turn:x', 1]]] : slot)),
+      params.map((slot, index) => (index === 7 ? [turnProbe.slice(0, 9)] : slot)),
+      params.map((slot, index) => (index === 7 ? [badRelay] : slot)),
     ];
     for (const bad of cases) {
       expect(isSharedParams(bad)).toBe(false);
-      expect(decodeShare(`#v=2&d=${compress(bad)}`)).toEqual({ ok: false, reason: 'damaged' });
+      expect(decodeShare(`#v=${SHARE_VERSION}&d=${compress(bad)}`)).toEqual({ ok: false, reason: 'damaged' });
     }
+  });
+
+  it('still decodes v=2 links that predate the TURN relay test slot', () => {
+    const run = realisticRun();
+    const v3 = toSharedParams(run, FIXED_TIME);
+    const v2 = v3.map((slot, index) =>
+      index === 7 ? (slot as unknown[]).map((probe) => [...(probe as unknown[])].slice(0, 9)) : slot,
+    );
+    const payload = compress(v2);
+    const legacyRun = {
+      ...run,
+      turn: run.turn.map((probe) => ({ ...probe, relay: null })),
+    };
+    expect(decodeShare(`#v=2&d=${payload}`)).toEqual({ ok: true, report: buildReportFromRun(legacyRun, FIXED_TIME) });
+  });
+
+  it('rejects a v=3-layout payload labelled as v=2', () => {
+    const payload = compress(toSharedParams(realisticRun(), FIXED_TIME));
+    expect(decodeShare(`#v=2&d=${payload}`)).toEqual({ ok: false, reason: 'damaged' });
+  });
+
+  it('validates exported reports for JSON import', () => {
+    const report = buildReportFromRun(realisticRun(), FIXED_TIME);
+    const exported: unknown = JSON.parse(JSON.stringify(report));
+    expect(isReportDocument(exported)).toBe(true);
+
+    const base = report as unknown as Record<string, unknown>;
+    expect(isReportDocument({ ...base, schemaVersion: 2 })).toBe(false);
+    expect(isReportDocument({ ...base, checks: [{ ...report.checks[0], status: 'bogus' }] })).toBe(false);
+    expect(isReportDocument({ ...base, checks: [{ ...report.checks[0], group: 'other' }] })).toBe(false);
+    expect(isReportDocument({ ...base, checks: [{ ...report.checks[0], evidence: { bad: { nested: true } } }] })).toBe(false);
+    expect(isReportDocument({ ...base, checks: [report.checks[0], report.checks[0]] })).toBe(false);
+    expect(isReportDocument({ ...base, inputs: { stun: [1], turn: [] } })).toBe(false);
+    expect(isReportDocument('not a report')).toBe(false);
   });
 
   it('rejects a truncated payload', () => {

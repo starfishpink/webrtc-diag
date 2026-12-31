@@ -1,9 +1,10 @@
 # Report schema
 
-The report is the product. It is a single JSON document with two consumers:
+The report is the product. It is a single JSON document with three consumers:
 
 1. The on-page report view.
 2. The URL hash sharing format (see [Share encoding](#share-encoding)).
+3. The comparison import: another person's exported report JSON or share link (see [Comparing two reports](#comparing-two-reports)).
 
 Schema version 1 is described below. Breaking changes bump `schemaVersion`.
 
@@ -119,10 +120,10 @@ Rules must never emit `pass` or `fail` for something they did not observe.
 The link carries the **collected parameters**, not a finished report. Opening the link recomputes the findings with the same deterministic rule engine, so the shared view is provably identical to the sender's run.
 
 ```text
-https://<host>/report#v=2&d=<lz-string compressed parameter tuple>
+https://<host>/report#v=3&d=<lz-string compressed parameter tuple>
 ```
 
-- `v` is the fragment format version (`2`). A newer value shows "created by a newer version"; `v=1` links that stored a finished report are still decoded.
+- `v` is the fragment format version (`3`). A newer value shows "created by a newer version". `v=2` parameter links (no TURN relay test slot) are upgraded with `relay: null` and still decode to their original findings; `v=1` links that stored a finished report are still decoded.
 - `d` is `compressToEncodedURIComponent(JSON.stringify(params))`, where `params` is the positional tuple built by `toSharedParams()` in `src/lib/report/share.ts`:
 
 | Index | Field | Content |
@@ -134,7 +135,7 @@ https://<host>/report#v=2&d=<lz-string compressed parameter tuple>
 | 4 | environment | `[browser, platform, secureContext, hasRTCPeerConnection, hasWebRTCDataChannel, hasGetUserMedia]` |
 | 5 | ice | `[timeoutMs, durationMs, completed, timedOut, host, srflx, prflx, relay, mdnsHostCandidates, serverCount]` or `null` |
 | 6 | nat | `[timeoutMs, durationMs, completed, timedOut, observationCount, comparable, suspectedSymmetric, distinctMappedPorts[]]` or `null` |
-| 7 | turn | probes: `[transport, urls[], relayCount, completed, timedOut, timeoutMs, durationMs, fatalError, [[errorCode, errorText], …]]` |
+| 7 | turn | probes: `[transport, urls[], relayCount, completed, timedOut, timeoutMs, durationMs, fatalError, [[errorCode, errorText], …], relay]` where `relay` is `null` or `[ok, rttMs, messages, bytes, throughputMbps, localCandidate, remoteCandidate, protocol, error, timedOut, timeoutMs, durationMs]` |
 | 8 | loopback | `[ok, rttMs, messages, bytes, throughputMbps, error, durationMs]` or `null` |
 | 9 | capabilities | `[video[], audio[]]` or `null` |
 | 10 | media | `[requested, [audioState, audioInputCount, audioError], [videoState, videoInputCount, videoError]]` or `null` |
@@ -142,8 +143,18 @@ https://<host>/report#v=2&d=<lz-string compressed parameter tuple>
 - Booleans are encoded as `0` / `1`; nullable numbers and strings are `null` when absent.
 - Never transmitted: candidate addresses and ports, TURN usernames/credentials, STUN mapped addresses/ports, per-check titles/conclusions/advice. Errors and URLs are masked before they enter the tuple.
 - `fromSharedParams()` restores a `RunDocument` (dropped lists become empty placeholders; no rule reads them) and `buildReportFromRun()` recomputes the report.
-- Measured sizes: a typical 12-check run (STUN + three TURN transports + device check) encodes to about **600 characters** (parameters JSON ≈ 715 chars) versus ≈ 3,300 characters for the old v=1 report link. The budget is **1,000 characters**; longer runs still produce a valid link and the UI shows a length warning instead of trimming data.
+- Measured sizes: a realistic 13-check run (STUN + three TURN transports with relay results + device check) encodes to about **670 characters**; a real Chinese run against a local TURN server with one transport was **636 characters**. The old v=1 report link was ≈ 3,300 characters. The budget is **1,000 characters**; longer runs still produce a valid link and the UI shows a length warning instead of trimming data.
 - The hash is never sent to a server during normal navigation, and the fragment is parsed without form-style decoding because the lz-string URI-safe alphabet contains `+` (which `URLSearchParams` would turn into a space).
 - Decoding failure shows a "this link is damaged or incomplete" state; a newer `v` shows a "created by a newer version" state. Both offer a fresh run.
-- `isSharedParams()` validates every slot before rebuilding, so a crafted fragment cannot inject arbitrary objects or trigger unbounded work. `isReportDocument()` performs the same role for legacy `v=1` payloads.
+- `isSharedParams()` validates every slot (including the relay sub-tuple) before rebuilding, so a crafted fragment cannot inject arbitrary objects or trigger unbounded work. `isReportDocument()` performs the same role for legacy `v=1` payloads and imported report JSON.
 - Finding text is generated in the run's language (`en` or `zh`); legacy reports without `locale` default to `en`.
+
+## Comparing two reports
+
+The report page offers a comparison panel that imports the other person's report and diffs it against the current report.
+
+- **Accepted input** (`parsePeerReport()` in `src/lib/compare/import.ts`): the JSON document produced by "Download JSON" (a `ReportDocument`), or a share link / fragment (`#v=3&d=…`, `v=3&d=…`, or a full URL). Links are decoded with the normal share decoder, so their findings are recomputed with the same rules.
+- **Validation**: imported JSON goes through `isReportDocument()`, which checks the schema version, environment, inputs, unique finding ids, valid groups/statuses, and primitive-only evidence values. Invalid input returns a specific error reason instead of throwing.
+- **Pairing** (`compareKey()` in `src/lib/compare/compare.ts`): findings are aligned by id, except TURN allocation outcomes and relay traffic test outcomes that are paired per transport (`turn.alloc.<t>`, `turn.relay-e2e.<t>`), so "relay-ok" on one side and "unreachable" on the other become one row.
+- **Diff**: each row reports both statuses, a tone (`worse` / `better` / `changed` / `same` / `only-a` / `only-b`), and the evidence keys whose values differ. Severity order is `pass < info < skip < warn < fail`. Environment, STUN and TURN inputs are compared separately and shown side by side.
+- Nothing leaves the browser: the imported report is parsed and compared in memory only and is not stored or uploaded.

@@ -6,12 +6,14 @@ import { collectIce } from './ice';
 import { runLoopback } from './loopback';
 import { collectNat } from './nat';
 import { runTurnProbes } from './turn';
+import { runTurnRelayTests } from './turn-relay';
 
 export type Stage =
   | 'env'
   | 'ice'
   | 'nat'
   | 'turn'
+  | 'turnRelay'
   | 'capabilities'
   | 'loopback'
   | 'media'
@@ -26,6 +28,7 @@ export interface RunTimeouts {
   iceMs: number;
   natMs: number;
   turnMs: number;
+  turnRelayMs: number;
   loopbackMs: number;
 }
 
@@ -34,6 +37,8 @@ export interface RunOptions {
   turn: TurnInput[];
   /** Run the in-page loopback baseline (default true). */
   loopback?: boolean;
+  /** Push DataChannel traffic through a working TURN relay (default true). */
+  turnRelay?: boolean;
   /** Ask for camera/microphone permission (default false; requires a user gesture). */
   devices?: boolean;
   timeouts?: Partial<RunTimeouts>;
@@ -47,6 +52,7 @@ export const DEFAULT_TIMEOUTS: RunTimeouts = {
   iceMs: 8000,
   natMs: 8000,
   turnMs: 10000,
+  turnRelayMs: 12000,
   loopbackMs: 15000,
 };
 
@@ -104,7 +110,7 @@ export async function runDiagnostics(options: RunOptions): Promise<RunDocument> 
   // Without a secure context or RTCPeerConnection the remaining checks cannot
   // observe anything; the env rules explain why.
   if (!doc.environment.secureContext || !doc.environment.hasRTCPeerConnection) {
-    for (const stage of ['ice', 'nat', 'turn', 'capabilities', 'loopback', 'media'] as Stage[]) {
+    for (const stage of ['ice', 'nat', 'turn', 'turnRelay', 'capabilities', 'loopback', 'media'] as Stage[]) {
       emit(stage, 'skipped');
     }
     doc.aborted = aborted();
@@ -137,6 +143,19 @@ export async function runDiagnostics(options: RunOptions): Promise<RunDocument> 
     emit('turn', 'done');
   } else {
     emit('turn', 'skipped');
+  }
+
+  // 3b. End-to-end relay traffic test for transports that allocated a relay.
+  const relayCandidates = doc.turn.filter((probe) => probe.relayCount > 0 && probe.fatalError === null);
+  if (options.turnRelay !== false && !aborted() && relayCandidates.length > 0) {
+    emit('turnRelay', 'start');
+    doc.turn = await runTurnRelayTests(doc.turn, inputs.turn, {
+      timeoutMs: timeouts.turnRelayMs,
+      signal: options.signal,
+    });
+    emit('turnRelay', 'done');
+  } else {
+    emit('turnRelay', 'skipped');
   }
 
   // 4. Codec capabilities (cheap, synchronous).

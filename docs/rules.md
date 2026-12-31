@@ -24,7 +24,7 @@ Conventions:
 - Finding text comes from `src/lib/rules/messages.ts`, keyed by `run.locale` (`en` or `zh`). Tests check that both languages produce the same ids, statuses and evidence.
 - A rule returns `null` when its inputs are missing (for example an ICE rule when gathering never ran).
 - Rules never emit `pass` or `fail` for something they did not observe: an aborted run suppresses negative ICE/NAT verdicts, and TURN reports `turn.aborted` instead.
-- TURN findings are evaluated per transport and carry a transport suffix: `turn.relay-ok.udp`, `turn.auth-401.tcp`, `turn.unreachable.tls`, and so on. A failure on one transport never suppresses the others.
+- TURN findings are evaluated per transport and carry a transport suffix: `turn.relay-ok.udp`, `turn.auth-401.tcp`, `turn.unreachable.tls`, and so on. A failure on one transport never suppresses the others. When a relay candidate was allocated, the relay traffic test adds `turn.relay-e2e-ok.<t>` or `turn.relay-e2e-fail.<t>` for that transport.
 - `id` doubles as the test name. Every rule has at least one fixture in `tests/rules.test.ts`.
 - `conclusion` describes what was observed; `advice` describes what to try. The UI styles them as separate blocks so advice can be scanned or skipped.
 - `evidence` values are primitives only and never contain raw IP addresses or credentials. Rules may quote measured values with units in `conclusion` (for example `80 ms`); `evidence` keeps the raw value.
@@ -56,6 +56,8 @@ These exist because wrong-but-confident wording is worse than no tool:
 | nat | `nat.consistent-mapping` | repeated lookups returned the same mapped port | pass | Consistent with cone-style NAT behaviour |
 | nat | `nat.inconclusive` | fewer than two comparable mappings | skip | NAT behaviour was not inferred (not a failure) |
 | turn | `turn.relay-ok.<t>` | relay candidate allocated over `<t>` | pass | Allocation works over UDP / TCP / TLS |
+| turn | `turn.relay-e2e-ok.<t>` | two relay-only peer connections exchanged DataChannel traffic through the TURN server over `<t>` | pass | Relayed traffic actually flows; RTT and throughput are recorded |
+| turn | `turn.relay-e2e-fail.<t>` | relay candidate allocated, but relayed DataChannel traffic failed or timed out | fail | Allocation works but forwarding does not; check TURN peer/relay policies |
 | turn | `turn.auth-401.<t>` | candidate error 401 or 438 | fail | Credentials were rejected, or the nonce was stale |
 | turn | `turn.dns-error.<t>` | error 700 / 701 or a lookup error message | fail | The TURN host could not be resolved |
 | turn | `turn.unreachable.<t>` | no relay, no error, timed out or completed without allocation | fail | No relay candidate; check host, port, firewall and DNS |

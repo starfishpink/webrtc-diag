@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { normalizeCandidateError, parseCandidate, transportFromUrl } from '../src/lib/collect/candidate';
 import { buildIceServers } from '../src/lib/collect';
 import { iceServersForTransport } from '../src/lib/collect/turn';
+import { runTurnRelayProbe, runTurnRelayTests } from '../src/lib/collect/turn-relay';
+import { makeProbe } from './helpers';
 import { isSupportedIceUrl, turnTransportOf } from '../src/lib/collect/turn-url';
 import { isIPv4Literal, isIPv6Literal, maskAddress, maskIPv4, maskIPv6, maskText, maskUrl } from '../src/lib/report/mask';
 
@@ -115,6 +117,31 @@ describe('transport classification', () => {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'turn:turn.example.com:3478?transport=udp', username: 'u', credential: 'p' },
     ]);
+  });
+});
+
+describe('TURN relay traffic test orchestration', () => {
+  const inputs = [
+    {
+      urls: ['turn:turn.example.com:3478?transport=udp'],
+      username: 'user-a',
+      credential: 'secret-a',
+    },
+  ];
+
+  it('skips probes without a relay candidate or with a fatal error', async () => {
+    const probes = [
+      makeProbe({ relayCount: 0 }),
+      makeProbe({ transport: 'tcp', urls: ['turn:turn.example.com:3478?transport=tcp'], relayCount: 1, fatalError: 'Invalid' }),
+    ];
+    const result = await runTurnRelayTests(probes, inputs, { timeoutMs: 100 });
+    expect(result).toEqual(probes);
+    expect(result.every((probe) => probe.relay === null)).toBe(true);
+  });
+
+  it('returns null when no TURN server matches the transport', async () => {
+    const result = await runTurnRelayProbe('tls', inputs, { timeoutMs: 100 });
+    expect(result).toBeNull();
   });
 });
 

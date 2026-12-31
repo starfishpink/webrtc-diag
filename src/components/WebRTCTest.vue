@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
+import ReportCompare from './ReportCompare.vue';
 import ReportView from './ReportView.vue';
 import { uiStrings } from '../i18n/ui';
 import { runDiagnostics, type ProgressEvent, type Stage } from '../lib/collect';
@@ -16,7 +17,7 @@ interface StageRow {
   status: StageStatus;
 }
 
-const STAGE_ORDER: RunStage[] = ['env', 'ice', 'nat', 'turn', 'capabilities', 'loopback', 'media'];
+const STAGE_ORDER: RunStage[] = ['env', 'ice', 'nat', 'turn', 'turnRelay', 'capabilities', 'loopback', 'media'];
 
 const DEFAULT_STUN = 'stun:stun.l.google.com:19302\nstun:stun.cloudflare.com:3478';
 
@@ -230,6 +231,7 @@ onBeforeUnmount(() => controller?.abort());
       <template v-if="report">
         <p v-if="shareNote" class="notice no-print">{{ shareNote }}</p>
         <ReportView :report="report" :share-url="shareUrl" :locale="props.locale" />
+        <ReportCompare :base-report="report" :locale="props.locale" />
       </template>
     </div>
   </div>
@@ -450,6 +452,11 @@ textarea:disabled {
   background: var(--fail-bg);
   color: var(--fail);
   border-color: color-mix(in srgb, var(--fail) 30%, transparent);
+}
+
+.report-wrap {
+  display: grid;
+  gap: 18px;
 }
 
 .report-wrap:empty {

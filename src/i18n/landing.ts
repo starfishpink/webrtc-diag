@@ -44,7 +44,7 @@ const en: LandingContent = {
   hero: {
     eyebrow: 'Open-source WebRTC diagnostics · runs in your browser',
     title: 'Find out why your WebRTC connection fails',
-    lead: 'Run the checks a support engineer would run by hand — STUN, NAT behaviour, TURN over UDP, TCP and TLS, codecs and a loopback baseline — and get one readable report you can send to a colleague, a support team, or your TURN provider.',
+    lead: 'Run the checks a support engineer would run by hand — STUN, NAT behaviour, TURN allocation and relay traffic over UDP, TCP and TLS, codecs and a loopback baseline — and get one readable report you can send to a colleague, a support team, or your TURN provider, or compare against another report.',
     primaryCta: 'Run the diagnostic',
     secondaryCta: 'See what it checks',
     note: 'No account, no install, no upload. The report is built in this tab.',
@@ -75,7 +75,7 @@ const en: LandingContent = {
       {
         check: 'TURN reachability',
         tells:
-          'Relay allocation over UDP, TCP and TLS, with separate verdicts for auth failure, unreachable server, DNS problems and other errors.',
+          'Relay allocation over UDP, TCP and TLS, plus an end-to-end DataChannel traffic test through the relay, with separate verdicts for auth failure, unreachable server, DNS problems and other errors.',
       },
       {
         check: 'Loopback baseline',
@@ -110,7 +110,7 @@ const en: LandingContent = {
       },
       {
         title: 'Render & share',
-        body: 'The report prints to PDF, downloads as JSON, or travels as a compact link fragment that never touches a server.',
+        body: 'The report prints to PDF, downloads as JSON, or travels as a compact link fragment that never touches a server. The same JSON or share link from another device can be imported to compare two reports side by side.',
       },
     ],
     callout: {
@@ -195,7 +195,7 @@ const zh: LandingContent = {
   hero: {
     eyebrow: '开源 WebRTC 诊断工具 · 在浏览器中运行',
     title: '找出 WebRTC 连接失败的原因',
-    lead: '运行支持工程师通常会手动执行的检查——STUN、NAT 行为、TURN（UDP、TCP 和 TLS）、编解码器以及回环基线——并生成一份可读的报告，发给同事、支持团队或你的 TURN 服务商。',
+    lead: '运行支持工程师通常会手动执行的检查——STUN、NAT 行为、TURN 中继分配与实际转发（UDP、TCP 和 TLS）、编解码器以及回环基线——生成一份可读的报告，发给同事、支持团队或你的 TURN 服务商，还能和另一份报告并排对比。',
     primaryCta: '运行诊断',
     secondaryCta: '查看检查内容',
     note: '无需账号、无需安装、无需上传。报告就在当前标签页中生成。',
@@ -226,7 +226,7 @@ const zh: LandingContent = {
       {
         check: 'TURN 可达性',
         tells:
-          '分别通过 UDP、TCP 和 TLS 进行中继分配，对鉴权失败、服务器不可达、DNS 问题和其他错误给出不同判定。',
+          '分别通过 UDP、TCP 和 TLS 做中继分配，并让两个对等连接经中继实际交换 DataChannel 数据；对鉴权失败、服务器不可达、DNS 问题和其他错误给出不同判定。',
       },
       {
         check: '回环基线',
@@ -261,7 +261,7 @@ const zh: LandingContent = {
       },
       {
         title: '渲染与分享',
-        body: '报告可以打印为 PDF、下载为 JSON，或通过一段精简的链接 fragment 分享，全程不经过服务器。',
+        body: '报告可以打印为 PDF、下载为 JSON，或通过一段精简的链接 fragment 分享，全程不经过服务器。对方发来的报告 JSON 或分享链接也可以导入，在本机把两份报告并排对比。',
       },
     ],
     callout: {

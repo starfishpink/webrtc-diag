@@ -109,6 +109,23 @@ export interface NatResult {
 
 export type TurnTransport = 'udp' | 'tcp' | 'tls';
 
+/** Result of pushing DataChannel traffic through the TURN relay between two peer connections. */
+export interface TurnRelayResult {
+  ok: boolean;
+  rttMs: number | null;
+  messages: number;
+  bytes: number;
+  throughputMbps: number | null;
+  /** Candidate type of the selected pair on the initiating peer (`relay` when relayed). */
+  localCandidateType: string | null;
+  remoteCandidateType: string | null;
+  protocol: string | null;
+  error: string | null;
+  timedOut: boolean;
+  timeoutMs: number;
+  durationMs: number;
+}
+
 export interface TurnProbeResult {
   transport: TurnTransport;
   urls: string[];
@@ -120,6 +137,12 @@ export interface TurnProbeResult {
   durationMs: number;
   /** Set when the probe could not run at all (invalid URI, API error). */
   fatalError: string | null;
+  /**
+   * End-to-end relay traffic test, when a relay candidate was allocated and
+   * the check was enabled. Null when the allocation failed or the check did
+   * not run.
+   */
+  relay: TurnRelayResult | null;
 }
 
 export interface LoopbackResult {

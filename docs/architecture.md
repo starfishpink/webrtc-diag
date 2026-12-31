@@ -34,6 +34,7 @@ Responsible for talking to browser APIs and turning events into plain data.
 
 - **ice**: creates a throwaway `RTCPeerConnection` with the STUN/TURN servers given by the user, listens to `onicecandidate`, `onicecandidateerror`, `icegatheringstatechange`, and stops when gathering completes or a timeout expires.
 - **turn**: repeats gathering with `iceTransportPolicy: 'relay'` for each transport (`udp`, `tcp`, `tls`), recording whether a `relay` candidate appeared and any candidate error code.
+- **turn relay traffic test**: for every transport whose probe allocated a relay candidate, connects two relay-only peer connections through the same TURN servers, opens a DataChannel, exchanges RTT/throughput traffic, and records the selected candidate pair types. This proves the relay actually forwards traffic; it runs as its own stage (`turnRelay`) with a 12 s default timeout.
 - **nat**: runs gathering against two different STUN servers and compares the mapped transport address reported for a local host candidate to estimate NAT behaviour. This is an inference; the browser does not send RFC 5780 change-request probes.
 - **loopback**: creates two peer connections in the same page, connects them over a DataChannel, and measures round-trip time and throughput. Recorded as a browser-stack baseline only.
 - **capabilities**: reads `RTCRtpSender.getCapabilities('video' | 'audio')`.
@@ -49,7 +50,7 @@ Folds collector output into one `RunDocument` with a stable shape:
 - `environment`: browser, platform, secure context, feature flags.
 - `inputs`: STUN list, TURN entries (credentials kept only in memory, removed before any report leaves the page).
 - `ice`: candidates (type, foundation, protocol, address — mDNS names preserved, IPs kept raw in memory), gathering duration, candidate errors.
-- `turn`: per-transport results.
+- `turn`: per-transport probe results, including each transport's optional `relay` traffic test (ok, RTT, throughput, selected candidate types, error).
 - `loopback`: rtt, bytes, duration.
 - `capabilities`: video/audio codec names.
 - `media`: per-kind probe state (`granted` / `denied` / `not-found` / `error`), input count and browser error, when requested.
@@ -75,19 +76,27 @@ Builds the `ReportDocument` from findings and renders it.
 - Rendering: one card per finding group, each with status badge, conclusion, advice, and expandable evidence.
 - Export: JSON download; styled `@media print` sheet for PDF via the browser print dialog.
 
+### `compare/`
+
+Framework-agnostic comparison between the current report and an imported peer report.
+
+- `import.ts`: `parsePeerReport()` accepts the JSON file from "Download JSON" or a share link / fragment, validates it, and returns a typed result with a specific failure reason (`empty`, `invalid-json`, `not-report`, `damaged-link`, `unsupported-link-version`).
+- `compare.ts`: `compareReports()` pairs findings by `compareKey()` (TURN allocation and relay-test outcomes per transport, exact id otherwise), compares statuses by severity rank and diffs evidence values. Returns typed rows, per-tone summary counts, and environment/input metadata. Pure and deterministic.
+- Nothing is stored or uploaded; the comparison panel (`ReportCompare.vue`) renders the result in the browser and keeps the imported report in memory only.
+
 ## Sharing without a backend
 
 Only the collected run parameters travel in the link; the report is recomputed by the share page:
 
 ```text
-https://<host>/webrtc-diag/report#v=2&d=<compressed parameter tuple>
+https://<host>/webrtc-diag/report#v=3&d=<compressed parameter tuple>
 ```
 
-- `report/share.ts` projects a `RunDocument` onto a compact positional tuple (`toSharedParams`): counts and verdicts needed by the rules, masked URLs, masked errors, credential presence flags. Raw addresses, STUN mappings and credentials are dropped.
+- `report/share.ts` projects a `RunDocument` onto a compact positional tuple (`toSharedParams`): counts and verdicts needed by the rules, masked URLs, masked errors, credential presence flags, and the per-transport TURN relay traffic result. Raw addresses, STUN mappings and credentials are dropped.
 - The share page decodes and validates the tuple (`isSharedParams`), rebuilds a `RunDocument` (`fromSharedParams`) and runs the same deterministic `evaluateRules()` + `buildReport()` pipeline, so the shared view always matches the sender's run.
 - Constraints:
-  - A typical run (12 checks) compresses to about 600 characters; the budget is 1,000 characters; see `docs/report-schema.md`.
-  - The fragment version is included; `v=1` links (which stored the finished report) still decode, and newer versions show a "newer report" notice instead of breaking.
+  - A realistic run (13 checks, three TURN transports) compresses to about 670 characters; the budget is 1,000 characters; see `docs/report-schema.md`.
+  - The fragment version is included; `v=1` links (finished report) and `v=2` parameter links (without the relay slot) still decode, and newer versions show a "newer report" notice instead of breaking.
   - The hash never reaches a server in normal navigation, so the report exists only where the link is pasted.
   - Report pages carry `noindex` and do not reference analytics.
 
@@ -106,7 +115,7 @@ These are hard requirements, not preferences:
 ## Failure handling
 
 - **Capability missing** (no `RTCPeerConnection`, insecure context): a single `env` finding with status `fail` and a short explanation; no further checks run.
-- **Gathering hangs**: each check has a hard timeout (defaults: STUN 8 s, TURN 10 s, loopback 15 s) and reports what was observed so far.
+- **Gathering hangs**: each check has a hard timeout (defaults: STUN 8 s, TURN 10 s, TURN relay traffic 12 s, loopback 15 s) and reports what was observed so far.
 - **Partial TURN failure**: a failed transport does not stop the remaining transports.
 - **Browser quirks**: where a browser does not expose relay transport or candidate error codes, the evidence records `reported: false` rather than inferring a value.
 

@@ -5,9 +5,9 @@
 In scope:
 
 - A single tool page where a user runs the diagnostic and reads a report.
-- ICE candidate gathering, STUN reachability, NAT inference, TURN checks over UDP/TCP/TLS, codec list, optional device check, loopback baseline.
-- Deterministic rule engine (17 rule functions, 40 distinct finding ids including per-transport TURN and per-device findings).
-- Report view, JSON download, print-to-PDF, and URL-hash sharing.
+- ICE candidate gathering, STUN reachability, NAT inference, TURN checks over UDP/TCP/TLS plus an end-to-end DataChannel traffic test through the relay, codec list, optional device check, loopback baseline.
+- Deterministic rule engine (17 rule functions, 46 distinct finding ids including per-transport TURN allocation and relay traffic findings, and per-device findings).
+- Report view, JSON download, print-to-PDF, URL-hash sharing, and local two-report comparison (import a peer's JSON export or share link and diff both reports check by check).
 - English and Chinese copy (`/` and `/zh/`); static hosting on GitHub Pages.
 
 Out of scope for the first release:
@@ -27,6 +27,7 @@ Out of scope for the first release:
 | M3 | Tool page, report view, print stylesheet, URL-hash share link, `/report` decode states | Done |
 | M4 | Landing page with check table, how-it-works, privacy and FAQ; static build | Done |
 | M5 | Chinese localisation (`/zh/`, language switch, localised findings) and GitHub Pages deployment | Done |
+| M6 | TURN relay end-to-end traffic test (`turnRelay` stage, `turn.relay-e2e-*` findings) and two-report comparison with JSON / share-link import (`src/lib/compare/`, `ReportCompare.vue`) | Done |
 
 ## Project layout
 
@@ -43,12 +44,14 @@ webrtc-diag/
 │  │  ├─ Landing.astro       # landing page shell driven by i18n copy
 │  │  ├─ WebRTCTest.vue      # config form, progress, run orchestration
 │  │  ├─ ReportView.vue      # report rendering, copy link, JSON, print
+│  │  ├─ ReportCompare.vue   # import a peer report (JSON file/text or share link) and diff both reports
 │  │  └─ SharedReport.vue    # decodes /report#… and renders states
 │  ├─ i18n/                  # UI strings and landing copy (en, zh)
 │  ├─ styles/global.css
 │  ├─ types/lz-string.d.ts
 │  └─ lib/                   # framework-agnostic, no Vue/Astro imports
-│     ├─ collect/            # browser API wrappers + pure helpers
+│     ├─ collect/            # browser API wrappers + pure helpers (incl. turn-relay.ts)
+│     ├─ compare/            # peer report import (JSON/link) and two-report diff
 │     ├─ normalize/types.ts  # RunDocument, Finding, ReportDocument
 │     ├─ rules/              # rule table + engine + invariants
 │     └─ report/             # masking, build, share encoding
@@ -56,7 +59,8 @@ webrtc-diag/
 │  ├─ helpers.ts             # RunDocument fixtures
 │  ├─ rules.test.ts
 │  ├─ collect.test.ts
-│  └─ report.test.ts
+│  ├─ report.test.ts
+│  └─ compare.test.ts
 └─ .github/workflows/ci.yml  # typecheck + tests + build
 ```
 
@@ -90,7 +94,7 @@ npm run preview    # serve the production build locally
 ## Known gaps / next steps
 
 - **Deploy**: `npm run build` writes the static site to `dist/` (including `.nojekyll`); publish that folder to the `gh-pages` branch. The current token used during setup lacked the `workflow` scope, so `.github/workflows/ci.yml` exists locally but is not on the remote yet — run `gh auth refresh -h github.com -s workflow` before pushing it.
-- **Manual browser verification** was done in Chromium on Windows (STUN srflx succeeded, NAT mapped-port difference was detected, loopback measured). Firefox and Safari still need a manual pass, especially `onicecandidateerror` code differences.
-- **TURN happy path** with a real coturn server has not been exercised end to end in CI; the auth-error and unreachable paths are covered by fixtures.
+- **Manual browser verification** was done in Chromium on Windows (STUN srflx succeeded, NAT mapped-port difference was detected, loopback measured, and the TURN relay traffic path verified against a local TURN server). Firefox and Safari still need a manual pass, especially `onicecandidateerror` code differences.
+- **TURN**: the relay traffic test was exercised end to end against a local TURN server (`node-turn`) in Chromium — allocation, permissions, relay candidates and DataChannel echo over `relay`/`relay` candidates. A real coturn deployment in CI is still not covered; the auth-error and unreachable paths are covered by fixtures.
 - **Type checking of `.vue` files** is not wired up yet: `vue-tsc` does not support the TypeScript 7 toolchain used here.
-- Short links (Workers + KV) remain a later enhancement; the parameter-based `v=2` share links are ≈600 characters for a typical run, so this is no longer urgent.
+- Short links (Workers + KV) remain a later enhancement; the parameter-based `v=3` share links are ≈600–650 characters for a typical run, so this is no longer urgent.

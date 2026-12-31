@@ -61,6 +61,7 @@ export async function runTurnProbes(
         timeoutMs: options.timeoutMs,
         durationMs: outcome.durationMs,
         fatalError: null,
+        relay: null,
       };
     } catch (error) {
       return {
@@ -73,6 +74,7 @@ export async function runTurnProbes(
         timeoutMs: options.timeoutMs,
         durationMs: 0,
         fatalError: error instanceof Error ? error.message : String(error),
+        relay: null,
       };
     }
   });

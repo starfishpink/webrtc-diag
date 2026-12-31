@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import ReportCompare from './ReportCompare.vue';
 import ReportView from './ReportView.vue';
 import { uiStrings } from '../i18n/ui';
 import type { Locale } from '../lib/normalize/types';
@@ -32,6 +33,7 @@ onBeforeUnmount(() => {
         {{ t.viewingNote }} <a :href="runHref">{{ t.runOwn }}</a>
       </p>
       <ReportView :report="outcome.report" :locale="props.locale" />
+      <ReportCompare :base-report="outcome.report" :locale="props.locale" />
     </template>
 
     <section v-else-if="outcome?.reason === 'empty'" class="empty-state">

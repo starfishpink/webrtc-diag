@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CandidateErrorRecord, Finding } from '../src/lib/normalize/types';
 import { evaluateRules, summarize, validateFindings } from '../src/lib/rules';
-import { makeCandidate, makeIce, makeNat, makeProbe, makeRun } from './helpers';
+import { makeCandidate, makeIce, makeNat, makeProbe, makeRelay, makeRun } from './helpers';
 
 function ids(findings: Finding[]): string[] {
   return findings.map((finding) => finding.id);
@@ -295,6 +295,68 @@ describe('turn rules', () => {
     const finding = byId(evaluateRules(run), 'turn.error.udp');
     expect(finding.status).toBe('fail');
     expect(finding.conclusion).toMatch(/Invalid iceServers entry/);
+  });
+
+  it('passes the relay traffic test when data traversed the TURN relay', () => {
+    const run = makeRun({
+      inputs: turnInputs,
+      turn: [makeProbe({ relayCount: 1, relay: makeRelay({ rttMs: 31.2, throughputMbps: 9.4 }) })],
+    });
+    const findings = evaluateRules(run);
+    const allocation = byId(findings, 'turn.relay-ok.udp');
+    const relayTest = byId(findings, 'turn.relay-e2e-ok.udp');
+    expect(allocation.status).toBe('pass');
+    expect(relayTest.status).toBe('pass');
+    expect(relayTest.evidence.rttMs).toBe(31.2);
+    expect(relayTest.evidence.throughputMbps).toBe(9.4);
+    expect(relayTest.evidence.localCandidate).toBe('relay');
+    expect(relayTest.evidence.remoteCandidate).toBe('relay');
+    expect(relayTest.conclusion).toContain('31.2');
+    expect(validateFindings(findings)).toEqual([]);
+  });
+
+  it('fails the relay traffic test with the error detail when forwarding did not work', () => {
+    const run = makeRun({
+      inputs: turnInputs,
+      turn: [
+        makeProbe({
+          relayCount: 1,
+          relay: makeRelay({ ok: false, rttMs: null, throughputMbps: null, error: 'data channel error' }),
+        }),
+      ],
+    });
+    const findings = evaluateRules(run);
+    expect(byId(findings, 'turn.relay-ok.udp').status).toBe('pass');
+    const relayTest = byId(findings, 'turn.relay-e2e-fail.udp');
+    expect(relayTest.status).toBe('fail');
+    expect(relayTest.conclusion).toContain('data channel error');
+    expect(relayTest.evidence.error).toBe('data channel error');
+    expect(relayTest.advice).toBeTruthy();
+    expect(validateFindings(findings)).toEqual([]);
+  });
+
+  it('describes a relay traffic timeout without inventing an error code', () => {
+    const run = makeRun({
+      inputs: turnInputs,
+      turn: [
+        makeProbe({
+          transport: 'tcp',
+          urls: ['turn:turn.example.com:3478?transport=tcp'],
+          relayCount: 1,
+          relay: makeRelay({ ok: false, rttMs: null, throughputMbps: null, timedOut: true, error: 'timeout' }),
+        }),
+      ],
+    });
+    const finding = byId(evaluateRules(run), 'turn.relay-e2e-fail.tcp');
+    expect(finding.status).toBe('fail');
+    expect(finding.evidence.timedOut).toBe(true);
+    expect(finding.conclusion).toMatch(/timeout/);
+  });
+
+  it('does not add a relay traffic finding when no relay candidate was allocated', () => {
+    const run = makeRun({ inputs: turnInputs, turn: [makeProbe({ errors: [error(401)] })] });
+    const findings = evaluateRules(run);
+    expect(findings.some((item) => item.id.startsWith('turn.relay-e2e'))).toBe(false);
   });
 
   it('evaluates each transport independently', () => {

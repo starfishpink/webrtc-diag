@@ -55,6 +55,12 @@ export interface RuleMessages {
     fatalAdvice: string;
     relayOkTitle: (label: string) => string;
     relayOkConclusion: (label: string) => string;
+    relayTestOkTitle: (label: string) => string;
+    relayTestOkConclusion: (label: string, rtt: number, throughput: number) => string;
+    relayTestFailTitle: (label: string) => string;
+    relayTestTimeoutConclusion: (label: string) => string;
+    relayTestFailConclusion: (label: string, detail: string) => string;
+    relayTestFailAdvice: string;
     authTitle: (label: string, code: 401 | 438) => string;
     authConclusion: (label: string, code: 401 | 438) => string;
     credentialsAdvice: string;
@@ -199,6 +205,16 @@ const en: RuleMessages = {
     relayOkTitle: (label) => `TURN allocation works over ${label}`,
     relayOkConclusion: (label) =>
       `A relay candidate was allocated over ${label}, so the credentials and the network path to the TURN server are working.`,
+    relayTestOkTitle: (label) => `TURN relay forwarded traffic over ${label}`,
+    relayTestOkConclusion: (label, rtt, throughput) =>
+      `Two peer connections exchanged DataChannel traffic through the TURN relay over ${label}: round trip ${rtt} ms, ${throughput} Mbps. This confirms relayed media can actually flow, not just that an allocation was created.`,
+    relayTestFailTitle: (label) => `TURN relay could not forward traffic over ${label}`,
+    relayTestTimeoutConclusion: (label) =>
+      `A relay candidate was allocated over ${label}, but the two peer connections could not exchange DataChannel traffic through it before the timeout.`,
+    relayTestFailConclusion: (label, detail) =>
+      `A relay candidate was allocated over ${label}, but the two peer connections could not exchange DataChannel traffic through it: ${detail}.`,
+    relayTestFailAdvice:
+      'The allocation and credentials work. Check whether the TURN server blocks relayed peer traffic (for example peer IP ranges or loopback), then try another transport such as TCP or TLS.',
     authTitle: (label, code) =>
       code === 438
         ? `TURN allocation was rejected as stale over ${label}`
@@ -363,6 +379,16 @@ const zh: RuleMessages = {
       '请检查 TURN URI 是否有效（turn:host:port?transport=udp 或 tcp，或 turns:host:port），以及浏览器是否接受了该 iceServers 条目。',
     relayOkTitle: (label) => `TURN 中继分配在 ${label} 上可用`,
     relayOkConclusion: (label) => `已通过 ${label} 分配中继候选，说明凭据和到 TURN 服务器的网络路径都正常。`,
+    relayTestOkTitle: (label) => `TURN 中继在 ${label} 上成功转发数据`,
+    relayTestOkConclusion: (label, rtt, throughput) =>
+      `两个对等连接已在 ${label} 上通过 TURN 中继交换 DataChannel 数据：往返 ${rtt} ms，吞吐 ${throughput} Mbps。这证明媒体流确实能经中继转发，而不仅仅是能创建分配。`,
+    relayTestFailTitle: (label) => `TURN 中继在 ${label} 上未能转发数据`,
+    relayTestTimeoutConclusion: (label) =>
+      `已通过 ${label} 分配中继候选，但两个对等连接在超时前未能经它交换 DataChannel 数据。`,
+    relayTestFailConclusion: (label, detail) =>
+      `已通过 ${label} 分配中继候选，但两个对等连接未能经它交换 DataChannel 数据：${detail}。`,
+    relayTestFailAdvice:
+      '分配和凭据都正常。请检查 TURN 服务器是否限制了中继对端流量（例如对端 IP 范围或回环），然后尝试 TCP 或 TLS 等其他传输方式。',
     authTitle: (label, code) =>
       code === 438 ? `TURN 分配在 ${label} 上因凭据过期被拒绝` : `TURN 凭据在 ${label} 上被拒绝`,
     authConclusion: (label, code) =>
