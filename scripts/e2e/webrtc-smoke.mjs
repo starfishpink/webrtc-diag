@@ -91,12 +91,13 @@ const probe = async ({ turnUrl, username, credential }) => {
   }
 
   // 2. two peers exchanging DataChannel messages through the relay
-  const e2e = { ok: false, rttMs: null, error: null };
+  const e2e = { ok: false, rttMs: null, error: null, diag: null };
   {
     const a = new RTCPeerConnection({ iceServers: ice, iceTransportPolicy: 'relay' });
     const b = new RTCPeerConnection({ iceServers: ice, iceTransportPolicy: 'relay' });
     const candsA = [];
     const candsB = [];
+    const addErrors = [];
     let addedA = 0;
     let addedB = 0;
     a.onicecandidate = (e) => { if (e.candidate) candsA.push(e.candidate); };
@@ -110,10 +111,20 @@ const probe = async ({ turnUrl, username, credential }) => {
     await a.setRemoteDescription(b.localDescription);
     const openUntil = performance.now() + 15000;
     while (performance.now() < openUntil && dc.readyState !== 'open') {
-      while (addedB < candsA.length) await b.addIceCandidate(candsA[addedB++]).catch(() => {});
-      while (addedA < candsB.length) await a.addIceCandidate(candsB[addedA++]).catch(() => {});
+      while (addedB < candsA.length) await b.addIceCandidate(candsA[addedB++]).catch((e) => addErrors.push(String(e)));
+      while (addedA < candsB.length) await a.addIceCandidate(candsB[addedA++]).catch((e) => addErrors.push(String(e)));
       await sleep(100);
     }
+    e2e.diag = {
+      dc: dc.readyState,
+      iceA: a.iceConnectionState,
+      iceB: b.iceConnectionState,
+      candsA: candsA.length,
+      candsB: candsB.length,
+      addedA,
+      addedB,
+      addErrors: addErrors.slice(0, 3),
+    };
     if (dc.readyState === 'open') {
       const t0 = performance.now();
       dc.send('ping');

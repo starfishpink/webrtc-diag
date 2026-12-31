@@ -55,9 +55,9 @@ jobs:
 
       - name: Start TURN server
         run: |
-          sudo turnserver --no-cli --no-tls --no-dtls -a -u lab:lab -r smoke -L 127.0.0.1 -E 127.0.0.1 -p 34780 --log-file=stdout > /tmp/coturn.log 2>&1 &
+          sudo turnserver --no-cli --no-tls --no-dtls -a -u lab:lab -r smoke --allow-loopback-peers -L 127.0.0.1 -E 127.0.0.1 -p 34780 --log-file=/tmp/coturn.log -v > /tmp/coturn-stdout.log 2>&1 &
           for i in $(seq 1 40); do (exec 3<>/dev/tcp/127.0.0.1/34780) 2>/dev/null && break; sleep 0.5; done
-          tail -5 /tmp/coturn.log
+          tail -5 /tmp/coturn-stdout.log || true
 
       - name: Build
         run: npm run build
@@ -73,5 +73,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coturn-log
-          path: /tmp/coturn.log
+          path: |
+            /tmp/coturn.log
+            /tmp/coturn-stdout.log
           if-no-files-found: ignore
