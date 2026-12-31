@@ -32,6 +32,7 @@ Out of scope for the first release:
 | M7 | Interaction and visual design pass: design tokens for light/dark, sample-report hero, collapsible config and stage progress, filterable report, drag-and-drop comparison with tone tiles, shared-page state cards | Done |
 | M8 | Feature pass: address auto-format toggle with inline validation and unit tests (`turn-url.ts`), viewer-language recomputation for shared runs / peer links / language switches, compare exports (JSON + Markdown), side swap and direct compare links (`&peer=`) | Done |
 | M9 | QA and polish pass: fixed TURN input chips rendering one character per URL and compare TURN metadata keeping a joined string; anchor targets now clear the sticky header (`scroll-padding-top`); restored reports scroll into view on the tool page (also after a language switch); config-bar summary wraps per segment; 70-check Chromium verification across en/zh, light/dark and 360–1440 px | Done |
+| M10 | Cross-engine verification and type safety: `.vue` files joined `npm run typecheck` through `scripts/typecheck-vue.mjs` (vue-tsc driven by a TypeScript 6 host, with a negative test proving errors are caught); full Firefox pass (70/70, including fake-media device checks and TURN relay / 401 paths against a local TURN server on the LAN address); WebKit pass (49/49: layout, forms, graceful degradation without WebRTC, report, share/compare, i18n); real-world TURN error paths (400 over TCP/TLS, 701 DNS) exercised against a public relay | Done |
 
 ## Project layout
 
@@ -59,6 +60,8 @@ webrtc-diag/
 │     ├─ normalize/types.ts  # RunDocument, Finding, ReportDocument
 │     ├─ rules/              # rule table + engine + invariants
 │     └─ report/             # masking, build, share encoding (incl. compare links)
+├─ scripts/
+│  └─ typecheck-vue.mjs       # runs vue-tsc against a TypeScript 6 host so .vue files are checked
 ├─ tests/
 │  ├─ helpers.ts             # RunDocument fixtures
 │  ├─ rules.test.ts
@@ -85,7 +88,8 @@ webrtc-diag/
 npm install
 npm run dev        # local dev server
 npm run test       # vitest
-npm run typecheck  # tsc --noEmit (core, tests, configs)
+npm run typecheck  # tsc --noEmit (core, tests, configs) + vue-tsc for .vue components
+npm run typecheck:vue  # only the .vue pass
 npm run build      # static output in dist/
 npm run preview    # serve the production build locally
 ```
@@ -99,9 +103,13 @@ npm run preview    # serve the production build locally
 
 ## Known gaps / next steps
 
-- **Deploy**: `npm run build` writes the static site to `dist/` (including `.nojekyll`); publish that folder to the `gh-pages` branch. The current token used during setup lacked the `workflow` scope, so `.github/workflows/ci.yml` exists locally but is not on the remote yet — run `gh auth refresh -h github.com -s workflow` before pushing it.
-- **Browser verification**: an automated Chromium pass (Playwright, 70 checks, `npm run preview` build) covers landing anchors/FAQ/theme switching, inline validation and auto-format, cancel, both run modes (including device check with fake media), report filters/evidence/copy link/JSON/print media, comparison import via JSON/file/share link, swap, Markdown + JSON export, compare links, shared-page decode states, tool-page hash restore, language switch keeping the hash, and layout overflow at 360 / 390 / 768 / 1440 px in light and dark. TURN relay traffic and auth-error paths were exercised against a local TURN server (`node-turn`). Firefox and Safari still need a manual pass, especially `onicecandidateerror` code differences.
-- **TURN**: the relay traffic test was exercised end to end against a local TURN server (`node-turn`) in Chromium — allocation, permissions, relay candidates and DataChannel echo over `relay`/`relay` candidates. A real coturn deployment in CI is still not covered; the auth-error and unreachable paths are covered by fixtures.
-- **Type checking of `.vue` files** is not wired up yet: `vue-tsc` does not support the TypeScript 7 toolchain used here.
-- **Theme**: light and dark follow `prefers-color-scheme`; all colours come from tokens defined in both themes (only the print stylesheet hardcodes black on white). Both themes were visually checked in Chromium after the M9 pass (landing, tool, report, compare, shared pages, 360–1440 px); there is no manual theme toggle.
+- **Deploy**: `npm run build` writes the static site to `dist/` (including `.nojekyll`); publish that folder to the `gh-pages` branch. The current token used during setup lacked the `workflow` scope, so `.github/workflows/ci.yml` exists locally but is not on the remote yet — run `gh auth refresh -h github.com -s workflow` before pushing it. Until then, every CI step (`npm ci`, `npm run typecheck`, `npm test`, `npm run build`) is run locally before each push.
+- **Browser verification**: automated Playwright passes run against the production build on three engines:
+  - **Chromium 159** — 70 checks (`qa-final`): landing anchors/FAQ/theme switching, inline validation and auto-format, cancel, both run modes (including device check with fake media), report filters/evidence/copy link/JSON/print media, comparison import via JSON/file/share link, swap, Markdown + JSON export, compare links, shared-page decode states, tool-page hash restore, language switch keeping the hash, layout overflow at 360 / 390 / 768 / 1440 px in light and dark.
+  - **Firefox 162** — the same 70 checks, all passing, including the fake-media device run. TURN relay allocation, DataChannel traffic through the relay, and the 401 auth-error path were additionally exercised in Firefox against a local TURN server (Firefox refuses loopback TURN hosts with error 701, so the server is reached over the LAN address).
+  - **WebKit 27.2 (Safari engine, Windows build)** — 49 checks: landing, forms, graceful degradation when `RTCPeerConnection` is absent (report records `env.webrtc-missing` as fail with zero console errors), report actions, share/compare/i18n, decode states and responsive layout. Playwright's Windows WebKit build ships without WebRTC/media capture, so live ICE, media and TURN paths inside WebKit remain unverified here.
+  - Safari itself cannot run on Windows; `onicecandidateerror` code differences on Safari remain unverified and are handled defensively by code mapping plus an unknown-code fallback.
+- **TURN**: relay allocation, permissions, relay candidates and DataChannel echo over `relay`/`relay` candidates were exercised end to end against a local TURN server (`node-turn`) in Chromium and Firefox. Against a public relay, the real-world failure paths were exercised too: error 400 over TCP and TLS and a DNS lookup failure (701) each produced the matching `turn.error.*` / `turn.dns-error.*` finding with no console errors. A real coturn deployment in CI is still not covered — the sandbox has no Docker engine, WSL is blocked, and no public relay with open credentials was reachable; the auth-error and unreachable paths are covered by fixtures and the local server.
+- **Type checking of `.vue` files**: `npm run typecheck` now runs `tsc --noEmit` for `.ts` and then `scripts/typecheck-vue.mjs`, which drives `vue-tsc` with a TypeScript 6 host (`@typescript/typescript6`) because TypeScript 7 no longer exposes `typescript/lib/tsc` to vue-tsc. A deliberate type error injected into `ReportView.vue` was reported as `TS2322`, confirming `.vue` files are really checked.
+- **Theme**: light and dark follow `prefers-color-scheme`; all colours come from tokens defined in both themes (only the print stylesheet hardcodes black on white). Both themes were visually checked in Chromium, Firefox and WebKit after the M9/M10 passes (landing, tool, report, compare, shared pages, 360–1440 px); there is no manual theme toggle.
 - Short links (Workers + KV) remain a later enhancement; the parameter-based `v=3` share links are ≈600–650 characters for a typical run, so this is no longer urgent.

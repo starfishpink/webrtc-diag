@@ -95,7 +95,8 @@ npm run dev        # local dev server, usually http://localhost:4321/webrtc-diag
 | `npm run build` | Build the static site into `dist/` |
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Run the Vitest suite (206 tests) |
-| `npm run typecheck` | Type-check the TypeScript core and tests (`tsc --noEmit`) |
+| `npm run typecheck` | Type-check the TypeScript core, tests and `.vue` components (`tsc --noEmit` + `vue-tsc`) |
+| `npm run typecheck:vue` | Only the `.vue` component pass (`scripts/typecheck-vue.mjs`) |
 
 ## Testing
 
@@ -164,7 +165,8 @@ These are hard requirements of the design, not settings:
 - NAT type is an inference from two STUN lookups; the browser does not send RFC 5780 change-request probes.
 - The loopback test measures the local browser stack only, not internet speed.
 - The TURN relay traffic test puts both peer connections in the same browser tab through the configured TURN server; it verifies allocation, permissions and forwarding, and is not an internet speed test or a two-device call test.
-- Known gaps: `.vue` files are not statically type-checked (`vue-tsc` is incompatible with the TypeScript 7 toolchain); the TURN relay path was verified against a local TURN server in Chromium, while a real coturn deployment and Firefox/Safari manual passes are still tracked in [docs/development.md](docs/development.md).
+- Verified with automated Playwright passes against the production build: Chromium 159 (70 checks), Firefox 162 (70 checks, including fake-media device run and TURN relay / 401 paths against a local TURN server) and WebKit 27.2 (49 checks covering layout, forms, share/compare and graceful degradation when WebRTC is unavailable — the Windows WebKit build ships without WebRTC, and Safari itself cannot run on Windows).
+- Known gaps: a real coturn deployment in CI is still not covered (relay and auth paths were verified against a local TURN server in Chromium and Firefox, plus real-world 400/701 error paths against a public relay); Safari's live WebRTC path and `onicecandidateerror` code differences remain unverified on this machine. Details are tracked in [docs/development.md](docs/development.md).
 
 ## Contributing
 

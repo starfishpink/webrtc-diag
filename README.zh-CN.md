@@ -95,7 +95,8 @@ npm run dev        # 本地开发服务器，通常是 http://localhost:4321/web
 | `npm run build` | 构建静态站点到 `dist/` |
 | `npm run preview` | 本地预览生产构建 |
 | `npm test` | 运行 Vitest 测试（206 个用例） |
-| `npm run typecheck` | 对 TypeScript 核心与测试做类型检查（`tsc --noEmit`） |
+| `npm run typecheck` | 对 TypeScript 核心、测试与 `.vue` 组件做类型检查（`tsc --noEmit` + `vue-tsc`） |
+| `npm run typecheck:vue` | 只跑 `.vue` 组件检查（`scripts/typecheck-vue.mjs`） |
 
 ## 测试
 
@@ -164,7 +165,8 @@ webrtc-diag/
 - NAT 类型来自两次 STUN 查询的推断；浏览器不会发送 RFC 5780 change-request 探测。
 - 回环测试只衡量本机浏览器协议栈，不代表公网速度。
 - TURN 中继转发实测把两个对等连接都放在同一个浏览器标签页里、经由配置的 TURN 服务器互通，验证的是分配、权限与转发链路，不是网速测试，也不是跨设备通话测试。
-- 已知缺口：`.vue` 文件尚未接入静态类型检查（`vue-tsc` 与当前 TypeScript 7 工具链不兼容）；TURN 中继链路已在 Chromium 中对着本地 TURN 服务器实测通过，真实 coturn 部署以及 Firefox/Safari 的人工验证仍记录在 [docs/development.md](docs/development.md)。
+- 已用自动化 Playwright 对生产构建完成多引擎验证：Chromium 159（70 项）、Firefox 162（70 项，含假摄像头设备检测，以及对着本地 TURN 服务器的中继转发与 401 路径）、WebKit 27.2（49 项，覆盖布局、表单、分享/对比，以及 WebRTC 不可用时的降级——Windows 版 WebKit 不带 WebRTC，Safari 本身也无法在 Windows 上运行）。
+- 已知缺口：CI 中尚未覆盖真实 coturn 部署（中继与认证路径已在 Chromium 和 Firefox 中对着本地 TURN 服务器验证，并对着公共中继实测了 400/701 真实错误路径）；Safari 的实时 WebRTC 链路与 `onicecandidateerror` 错误码差异在本机仍未验证。详见 [docs/development.md](docs/development.md)。
 
 ## 参与贡献
 

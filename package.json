@@ -22,7 +22,8 @@
     "preview": "astro preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && node scripts/typecheck-vue.mjs",
+    "typecheck:vue": "node scripts/typecheck-vue.mjs"
   },
   "dependencies": {
     "@astrojs/vue": "^7.1.7",
@@ -32,7 +33,9 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@typescript/typescript6": "^6.0.2",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.5"
   }
 }
