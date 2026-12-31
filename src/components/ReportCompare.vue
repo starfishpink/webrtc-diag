@@ -19,7 +19,12 @@ type ErrorKey = PeerImportFailure | 'file-too-large' | 'file-read-error';
 const inputText = ref('');
 const peer = ref<{ report: ReportDocument; source: 'json' | 'link' } | null>(null);
 const errorKey = ref<ErrorKey | null>(null);
-const onlyDiff = ref(true);
+const dragging = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
+
+/** `diff` hides rows that are identical; `all` shows everything. */
+const mode = ref<'diff' | 'all'>('diff');
+const toneFilter = ref<CompareTone | null>(null);
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const GROUP_ORDER: CheckGroup[] = ['env', 'ice', 'nat', 'turn', 'loopback', 'codec', 'media'];
@@ -29,9 +34,10 @@ const comparison = computed(() => (peer.value ? compareReports(props.baseReport,
 
 const visibleRows = computed(() => {
   if (!comparison.value) return [];
-  return onlyDiff.value
-    ? comparison.value.rows.filter((row) => row.tone !== 'same')
-    : comparison.value.rows;
+  return comparison.value.rows.filter((row) => {
+    if (toneFilter.value) return row.tone === toneFilter.value;
+    return mode.value === 'all' || row.tone !== 'same';
+  });
 });
 
 const visibleGroups = computed(() =>
@@ -42,7 +48,7 @@ const visibleGroups = computed(() =>
   })).filter((entry) => entry.rows.length > 0),
 );
 
-const summaryChips = computed(() => {
+const tiles = computed(() => {
   const cmp = comparison.value;
   if (!cmp) return [];
   const s = cmp.summary;
@@ -66,17 +72,30 @@ function applyText(text: string): void {
   }
   errorKey.value = null;
   peer.value = { report: result.report, source: result.source };
+  mode.value = 'diff';
+  toneFilter.value = null;
 }
 
 function runCompare(): void {
+  if (!inputText.value.trim()) {
+    errorKey.value = 'empty';
+    return;
+  }
   applyText(inputText.value);
 }
 
-async function onFileChange(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = '';
-  if (!file) return;
+function onPaste(): void {
+  // Let the textarea receive the pasted content before parsing it.
+  window.setTimeout(() => {
+    if (inputText.value.trim()) applyText(inputText.value);
+  }, 0);
+}
+
+function openFilePicker(): void {
+  fileInput.value?.click();
+}
+
+async function handleFile(file: File): Promise<void> {
   if (file.size > MAX_FILE_BYTES) {
     peer.value = null;
     errorKey.value = 'file-too-large';
@@ -84,6 +103,7 @@ async function onFileChange(event: Event): Promise<void> {
   }
   try {
     const text = await file.text();
+    inputText.value = '';
     applyText(text);
   } catch {
     peer.value = null;
@@ -91,10 +111,35 @@ async function onFileChange(event: Event): Promise<void> {
   }
 }
 
+async function onFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) await handleFile(file);
+}
+
+async function onDrop(event: DragEvent): Promise<void> {
+  dragging.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) await handleFile(file);
+}
+
 function clearImport(): void {
   inputText.value = '';
   peer.value = null;
   errorKey.value = null;
+  toneFilter.value = null;
+  mode.value = 'diff';
+}
+
+function selectTone(tone: CompareTone): void {
+  toneFilter.value = toneFilter.value === tone ? null : tone;
+  if (toneFilter.value === 'same') mode.value = 'all';
+}
+
+function setMode(next: 'diff' | 'all'): void {
+  mode.value = next;
+  toneFilter.value = null;
 }
 
 function formatDate(iso: string): string {
@@ -116,41 +161,97 @@ function formatValue(value: string | number | boolean | null | undefined): strin
   <section class="compare no-print" :aria-label="c.title">
     <header class="compare-head">
       <h3>{{ c.title }}</h3>
-      <p class="compare-intro">{{ c.intro }}</p>
+      <button v-if="peer" class="btn btn-ghost btn-small" type="button" @click="clearImport">
+        {{ c.removeImported }}
+      </button>
     </header>
 
-    <div class="import-row">
-      <label class="btn btn-ghost btn-small file-btn">
-        {{ c.fileButton }}
-        <input class="file-input" type="file" accept=".json,application/json" @change="onFileChange" />
-      </label>
-      <span class="or">{{ c.orPaste }}</span>
-    </div>
+    <!-- Import: dropzone + paste, shown until a peer report is loaded -->
+    <template v-if="!peer">
+      <div
+        class="dropzone"
+        :class="{ dragging, error: !!errorText }"
+        role="button"
+        tabindex="0"
+        :aria-label="c.fileButton"
+        @click="openFilePicker"
+        @keydown.enter.prevent="openFilePicker"
+        @keydown.space.prevent="openFilePicker"
+        @dragover.prevent="dragging = true"
+        @dragenter.prevent="dragging = true"
+        @dragleave.prevent="dragging = false"
+        @drop.prevent="onDrop"
+      >
+        <span class="drop-icon" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24">
+            <path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5" />
+            <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+          </svg>
+        </span>
+        <span class="drop-copy">
+          <strong>{{ dragging ? c.dropActive : c.dropTitle }}</strong>
+          <small>{{ c.dropSub }}</small>
+        </span>
+        <span class="btn btn-ghost btn-small drop-btn">{{ c.fileButton }}</span>
+        <input
+          ref="fileInput"
+          class="sr-only"
+          type="file"
+          accept=".json,application/json"
+          tabindex="-1"
+          @click.stop
+          @change="onFileChange"
+        />
+      </div>
 
-    <textarea
-      v-model="inputText"
-      class="mono paste"
-      rows="3"
-      spellcheck="false"
-      autocomplete="off"
-      :aria-label="c.importLabel"
-      :placeholder="c.pastePlaceholder"
-    ></textarea>
+      <div class="paste-row">
+        <textarea
+          v-model="inputText"
+          class="mono paste"
+          rows="2"
+          spellcheck="false"
+          autocomplete="off"
+          :aria-label="c.pasteLabel"
+          :placeholder="c.pastePlaceholder"
+          @paste="onPaste"
+        ></textarea>
+        <div class="paste-actions">
+          <button class="btn btn-primary btn-small" type="button" :disabled="!inputText.trim()" @click="runCompare">
+            {{ c.compareButton }}
+          </button>
+          <button v-if="inputText" class="btn btn-ghost btn-small" type="button" @click="clearImport">
+            {{ c.clearButton }}
+          </button>
+        </div>
+      </div>
+    </template>
 
-    <div class="compare-actions">
-      <button class="btn btn-primary btn-small" type="button" @click="runCompare">{{ c.compareButton }}</button>
-      <button v-if="peer || inputText" class="btn btn-ghost btn-small" type="button" @click="clearImport">
-        {{ c.clearButton }}
-      </button>
-      <span class="privacy">{{ c.privacyNote }}</span>
-    </div>
-
-    <p v-if="errorText" class="notice notice-error" role="alert">{{ errorText }}</p>
+    <p v-if="errorText" class="notice notice-error" role="alert">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5v5.5" />
+        <circle cx="12" cy="16.2" r=".5" />
+      </svg>
+      {{ errorText }}
+    </p>
 
     <template v-if="comparison && peer">
+      <div class="result-head">
+        <p class="verdict" :class="{ ok: comparison.differing === 0 }">
+          <svg v-if="comparison.differing === 0" class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M8 12.3l2.8 2.8 5.4-5.6" />
+          </svg>
+          {{ comparison.differing === 0 ? c.allSame : c.summaryLine(comparison.differing, comparison.rows.length) }}
+        </p>
+      </div>
+
       <div class="meta-grid">
         <div class="meta-card">
-          <p class="meta-label">{{ c.baseLabel }}</p>
+          <p class="meta-label">
+            <span class="side-mark side-a" aria-hidden="true"></span>
+            {{ c.baseLabel }}
+          </p>
           <p class="meta-line">
             <span>{{ c.browserLabel }}</span> {{ comparison.a.browser }} · {{ comparison.a.platform }}
           </p>
@@ -167,7 +268,9 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 
         <div class="meta-card">
           <p class="meta-label">
-            {{ c.peerLabel }} <span class="chip chip-plain">{{ c.importedFrom(peer.source) }}</span>
+            <span class="side-mark side-b" aria-hidden="true"></span>
+            {{ c.peerLabel }}
+            <span class="chip chip-plain">{{ c.importedFrom(peer.source) }}</span>
           </p>
           <p class="meta-line">
             <span>{{ c.browserLabel }}</span> {{ comparison.b.browser }} · {{ comparison.b.platform }}
@@ -191,20 +294,31 @@ function formatValue(value: string | number | boolean | null | undefined): strin
         </div>
       </div>
 
-      <p class="headline" :class="{ ok: comparison.differing === 0 }">
-        {{ comparison.differing === 0 ? c.allSame : c.headline(comparison.differing, comparison.rows.length) }}
-      </p>
-
-      <div class="summary-chips">
-        <span v-for="chip in summaryChips" :key="chip.tone" class="chip" :class="'tone-chip-' + chip.tone">
-          <strong>{{ chip.count }}</strong> {{ chip.label }}
-        </span>
+      <div class="tiles" role="group" :aria-label="c.title">
+        <button
+          v-for="tile in tiles"
+          :key="tile.tone"
+          class="tile"
+          :class="['t-' + tile.tone, { active: toneFilter === tile.tone }]"
+          type="button"
+          :aria-pressed="toneFilter === tile.tone"
+          @click="selectTone(tile.tone)"
+        >
+          <span class="tile-num">{{ tile.count }}</span>
+          <span class="tile-label">{{ tile.label }}</span>
+        </button>
       </div>
 
-      <label v-if="comparison.differing > 0 && comparison.summary.same > 0" class="diff-toggle">
-        <input v-model="onlyDiff" type="checkbox" />
-        <span>{{ c.onlyDiff }}</span>
-      </label>
+      <div v-if="comparison.differing > 0 && comparison.summary.same > 0" class="view-bar">
+        <div class="segmented" role="group">
+          <button type="button" :class="{ active: mode === 'diff' && !toneFilter }" @click="setMode('diff')">
+            {{ c.filterDiff }}
+          </button>
+          <button type="button" :class="{ active: mode === 'all' && !toneFilter }" @click="setMode('all')">
+            {{ c.filterAll }}
+          </button>
+        </div>
+      </div>
 
       <div v-if="visibleGroups.length" class="compare-groups">
         <section v-for="group in visibleGroups" :key="group.group" class="compare-group">
@@ -214,12 +328,10 @@ function formatValue(value: string | number | boolean | null | undefined): strin
           <article v-for="row in group.rows" :key="row.key" class="compare-row" :class="'row-' + row.tone">
             <div class="row-head">
               <span class="status-pair">
-                <span class="side-tag">{{ c.baseLabel }}</span>
                 <span class="badge" :class="row.statusA ? 'badge-' + row.statusA : 'badge-none'">
                   {{ row.statusA ? reportT.statuses[row.statusA] : '—' }}
                 </span>
                 <span class="arrow" aria-hidden="true">→</span>
-                <span class="side-tag">{{ c.peerLabel }}</span>
                 <span class="badge" :class="row.statusB ? 'badge-' + row.statusB : 'badge-none'">
                   {{ row.statusB ? reportT.statuses[row.statusB] : '—' }}
                 </span>
@@ -230,10 +342,16 @@ function formatValue(value: string | number | boolean | null | undefined): strin
             <p v-if="row.a && row.b && row.a.title !== row.b.title" class="peer-title">
               {{ c.peerLabel }}: {{ row.b.title }}
             </p>
-            <p v-if="row.a && row.b && row.a.conclusion !== row.b.conclusion" class="conclusion-pair">
-              <span><em>{{ c.baseLabel }}</em> {{ row.a.conclusion }}</span>
-              <span><em>{{ c.peerLabel }}</em> {{ row.b.conclusion }}</span>
-            </p>
+            <div v-if="row.a && row.b && row.a.conclusion !== row.b.conclusion" class="conclusion-pair">
+              <div class="concl">
+                <span class="side-tag"><em class="side-mark side-a" aria-hidden="true"></em>{{ c.baseLabel }}</span>
+                <p>{{ row.a.conclusion }}</p>
+              </div>
+              <div class="concl">
+                <span class="side-tag"><em class="side-mark side-b" aria-hidden="true"></em>{{ c.peerLabel }}</span>
+                <p>{{ row.b.conclusion }}</p>
+              </div>
+            </div>
             <div v-if="row.evidence.length" class="ev-diff">
               <p class="ev-title">{{ c.evidenceChanges }}</p>
               <dl>
@@ -250,10 +368,6 @@ function formatValue(value: string | number | boolean | null | undefined): strin
           </article>
         </section>
       </div>
-
-      <div class="result-actions">
-        <button class="btn btn-ghost btn-small" type="button" @click="clearImport">{{ c.removeImported }}</button>
-      </div>
     </template>
   </section>
 </template>
@@ -262,83 +376,158 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 .compare {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  padding: 22px 24px;
+  padding: 20px 24px 22px;
   display: grid;
+  gap: 14px;
+}
+
+.compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
 
 .compare-head h3 {
-  font-size: 18px;
+  font-size: 17px;
+  letter-spacing: -0.015em;
 }
 
-.compare-intro {
-  margin-top: 6px;
-  font-size: 14px;
-  color: var(--muted);
-}
+/* import controls */
 
-.import-row {
+.dropzone {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-}
-
-.file-btn {
-  position: relative;
-  overflow: hidden;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
   cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
-.file-input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
+.dropzone:hover,
+.dropzone:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
 
-.or {
-  font-size: 13px;
+.dropzone.dragging {
+  border-color: var(--accent);
+  border-style: solid;
+  background: var(--accent-soft);
+}
+
+.dropzone.error {
+  border-color: color-mix(in srgb, var(--fail) 45%, var(--border-strong));
+}
+
+.drop-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  flex: none;
+}
+
+.drop-icon .icon {
+  width: 19px;
+  height: 19px;
+}
+
+.drop-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.drop-copy strong {
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.drop-copy small {
+  font-size: 12.5px;
   color: var(--muted);
+  line-height: 1.4;
+}
+
+.drop-btn {
+  pointer-events: none;
+  flex: none;
+}
+
+.paste-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 640px) {
+  .dropzone {
+    flex-wrap: wrap;
+  }
+
+  .drop-btn {
+    display: none;
+  }
+
+  .paste-row {
+    grid-template-columns: 1fr;
+  }
+
+  .paste-actions {
+    justify-content: flex-start;
+  }
 }
 
 .paste {
   width: 100%;
-  min-height: 74px;
+  min-height: 62px;
   resize: vertical;
   font-family: var(--mono);
   font-size: 12.5px;
   color: var(--text);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 9px;
   padding: 9px 11px;
   outline: none;
 }
 
 .paste:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--surface);
+  box-shadow: var(--ring);
 }
 
-.compare-actions {
+.paste-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.privacy {
-  font-size: 12.5px;
-  color: var(--muted);
+  gap: 8px;
 }
 
 .notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   border-radius: 10px;
-  padding: 10px 14px;
-  font-size: 13.5px;
+  padding: 10px 13px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice .icon {
+  margin-top: 1px;
 }
 
 .notice-error {
@@ -347,79 +536,123 @@ function formatValue(value: string | number | boolean | null | undefined): strin
   border: 1px solid color-mix(in srgb, var(--fail) 30%, transparent);
 }
 
+/* result */
+
+.result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.verdict .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.verdict.ok {
+  color: var(--pass);
+}
+
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .meta-card {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface-2);
   padding: 12px 14px;
   display: grid;
   gap: 5px;
   align-content: start;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .meta-label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: 7px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
+  margin-bottom: 2px;
 }
 
 .meta-line {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
   word-break: break-word;
 }
 
 .meta-line > span:first-child {
   color: var(--muted);
   font-weight: 600;
-  min-width: 64px;
+  min-width: 60px;
 }
 
 .meta-line code {
-  font-size: 12px;
+  font-size: 11.5px;
   word-break: break-all;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0 5px;
+}
+
+.side-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.side-a {
+  background: var(--accent);
+}
+
+.side-b {
+  background: var(--warn);
 }
 
 .chip {
   display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 3px 10px;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 1px 8px;
   border-radius: 999px;
-}
-
-.chip strong {
-  font-weight: 700;
 }
 
 .chip-plain {
   background: var(--surface);
   color: var(--muted);
   border: 1px solid var(--border);
-  text-transform: none;
-  letter-spacing: 0;
 }
 
 .diff-chip {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 650;
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--skip-bg);
@@ -432,67 +665,143 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 }
 
 .lang-note {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
   font-style: italic;
 }
 
-.headline {
-  font-size: 15px;
-  font-weight: 600;
-}
+/* stat tiles double as filters */
 
-.headline.ok {
-  color: var(--pass);
-}
-
-.summary-chips {
-  display: flex;
-  flex-wrap: wrap;
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: 8px;
 }
 
-.tone-chip-worse {
+.tile {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  text-align: left;
+  font: inherit;
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.08s ease;
+}
+
+.tile:hover {
+  border-color: var(--border-strong);
+}
+
+.tile:active {
+  transform: translateY(1px);
+}
+
+.tile-num {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.tile.t-worse .tile-num {
+  color: var(--fail);
+}
+
+.tile.t-better .tile-num {
+  color: var(--pass);
+}
+
+.tile.t-changed .tile-num {
+  color: var(--info);
+}
+
+.tile.t-only-a .tile-num,
+.tile.t-only-b .tile-num {
+  color: var(--warn);
+}
+
+.tile.t-same .tile-num {
+  color: var(--skip);
+}
+
+.tile.active {
+  border-color: currentColor;
+}
+
+.tile.t-worse.active {
   background: var(--fail-bg);
   color: var(--fail);
 }
 
-.tone-chip-better {
+.tile.t-better.active {
   background: var(--pass-bg);
   color: var(--pass);
 }
 
-.tone-chip-changed {
+.tile.t-changed.active {
   background: var(--info-bg);
   color: var(--info);
 }
 
-.tone-chip-only-a,
-.tone-chip-only-b {
+.tile.t-only-a.active,
+.tile.t-only-b.active {
   background: var(--warn-bg);
   color: var(--warn);
 }
 
-.tone-chip-same {
+.tile.t-same.active {
   background: var(--skip-bg);
   color: var(--skip);
 }
 
-.diff-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
-  color: var(--muted);
-  cursor: pointer;
-  width: fit-content;
+.tile.active .tile-label {
+  color: inherit;
 }
 
-.diff-toggle input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--accent);
+.view-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
+
+.segmented {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.segmented button {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.segmented button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12);
+}
+
+/* diff rows */
 
 .compare-groups {
   display: grid;
@@ -503,9 +812,9 @@ function formatValue(value: string | number | boolean | null | undefined): strin
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--muted);
   margin-bottom: 8px;
@@ -513,7 +822,7 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 
 .group-title .count {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0;
   background: var(--surface-2);
   border-radius: 999px;
@@ -521,9 +830,11 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 }
 
 .compare-row {
+  display: grid;
+  gap: 5px;
   border: 1px solid var(--border);
-  border-left: 4px solid var(--border-strong);
-  border-radius: 8px;
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   padding: 11px 13px;
   margin-bottom: 8px;
 }
@@ -536,7 +847,10 @@ function formatValue(value: string | number | boolean | null | undefined): strin
   border-left-color: var(--pass);
 }
 
-.compare-row.row-changed,
+.compare-row.row-changed {
+  border-left-color: var(--info);
+}
+
 .compare-row.row-only-a,
 .compare-row.row-only-b {
   border-left-color: var(--warn);
@@ -547,21 +861,13 @@ function formatValue(value: string | number | boolean | null | undefined): strin
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: 6px 10px;
 }
 
 .status-pair {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-
-.side-tag {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .arrow {
@@ -572,9 +878,9 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 .badge {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   padding: 2px 8px;
   border-radius: 999px;
@@ -607,64 +913,103 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 }
 
 .tone-chip {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   padding: 2px 9px;
   border-radius: 999px;
 }
 
-.compare-row h5 {
+.tone-chip-worse {
+  background: var(--fail-bg);
+  color: var(--fail);
+}
+
+.tone-chip-better {
+  background: var(--pass-bg);
+  color: var(--pass);
+}
+
+.tone-chip-changed {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.tone-chip-only-a,
+.tone-chip-only-b {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.tone-chip-same {
+  background: var(--skip-bg);
+  color: var(--skip);
+}
+
+h5 {
   margin: 0;
   font-size: 14.5px;
+  font-weight: 650;
   line-height: 1.3;
   letter-spacing: -0.01em;
 }
 
 .peer-title {
-  margin-top: 4px;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .conclusion-pair {
-  margin-top: 7px;
+  margin-top: 4px;
   display: grid;
-  gap: 5px;
-  font-size: 13.5px;
+  gap: 6px;
 }
 
-.conclusion-pair span {
+.concl {
   background: var(--surface-2);
-  border-radius: 6px;
-  padding: 6px 9px;
+  border-radius: 7px;
+  padding: 7px 10px;
+  display: grid;
+  gap: 2px;
 }
 
-.conclusion-pair em {
-  font-style: normal;
-  font-weight: 600;
+.side-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--muted);
-  margin-right: 6px;
+}
+
+.concl p {
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .ev-diff {
-  margin-top: 8px;
-  font-size: 12.5px;
+  margin-top: 4px;
 }
 
 .ev-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--muted);
-  font-weight: 600;
   margin-bottom: 4px;
 }
 
 .ev-diff dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 12px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 7px 10px;
   background: var(--surface-2);
-  border-radius: 6px;
+  border-radius: 7px;
+  font-size: 12px;
 }
 
 .ev-diff dt {
@@ -689,11 +1034,6 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 
 .ev-b {
   font-weight: 700;
-}
-
-.result-actions {
-  display: flex;
-  justify-content: flex-start;
 }
 
 @media (max-width: 720px) {

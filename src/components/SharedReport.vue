@@ -9,8 +9,26 @@ import { withBase } from '../lib/url';
 
 const props = defineProps<{ locale: Locale }>();
 const t = computed(() => uiStrings(props.locale).shared);
-const runHref = computed(() => withBase('/#run'));
+const runHref = computed(() => withBase(props.locale === 'zh' ? '/zh/#run' : '/#run'));
 const outcome = ref<DecodeResult | null>(null);
+
+const STATE_ICONS = {
+  empty: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>',
+  version: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  damaged: '<path d="M12 4.5 21 19H3z"/><path d="M12 10.5v3.5"/><circle cx="12" cy="16.4" r=".5"/>',
+} as const;
+
+const state = computed(() => {
+  const o = outcome.value;
+  if (!o || o.ok) return null;
+  if (o.reason === 'empty') {
+    return { path: STATE_ICONS.empty, title: t.value.emptyTitle, body: t.value.emptyBody, action: t.value.runDiagnostic };
+  }
+  if (o.reason === 'unsupported-version') {
+    return { path: STATE_ICONS.version, title: t.value.unsupportedTitle, body: t.value.unsupportedBody, action: t.value.runNew };
+  }
+  return { path: STATE_ICONS.damaged, title: t.value.damagedTitle, body: t.value.damagedBody, action: t.value.runNew };
+});
 
 function load(): void {
   outcome.value = decodeShare(window.location.hash);
@@ -29,67 +47,112 @@ onBeforeUnmount(() => {
 <template>
   <div class="shared">
     <template v-if="outcome?.ok">
-      <p class="shared-note no-print">
-        {{ t.viewingNote }} <a :href="runHref">{{ t.runOwn }}</a>
-      </p>
+      <div class="share-banner no-print">
+        <span class="banner-pill">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2" />
+            <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2" />
+          </svg>
+          {{ t.bannerLabel }}
+        </span>
+        <a class="btn btn-ghost btn-small" :href="runHref">
+          {{ t.runOwn }}
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5" /></svg>
+        </a>
+      </div>
       <ReportView :report="outcome.report" :locale="props.locale" />
       <ReportCompare :base-report="outcome.report" :locale="props.locale" />
     </template>
 
-    <section v-else-if="outcome?.reason === 'empty'" class="empty-state">
-      <h2>{{ t.emptyTitle }}</h2>
-      <p>{{ t.emptyBody }}</p>
-      <a class="btn btn-primary" :href="runHref">{{ t.runDiagnostic }}</a>
-    </section>
-
-    <section v-else-if="outcome?.reason === 'unsupported-version'" class="empty-state">
-      <h2>{{ t.unsupportedTitle }}</h2>
-      <p>{{ t.unsupportedBody }}</p>
-      <a class="btn btn-primary" :href="runHref">{{ t.runNew }}</a>
-    </section>
-
-    <section v-else-if="outcome?.reason === 'damaged'" class="empty-state">
-      <h2>{{ t.damagedTitle }}</h2>
-      <p>{{ t.damagedBody }}</p>
-      <a class="btn btn-primary" :href="runHref">{{ t.runNew }}</a>
+    <section v-else-if="state" class="state-card">
+      <span class="state-icon" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24" v-html="state.path"></svg>
+      </span>
+      <div class="state-copy">
+        <h2>{{ state.title }}</h2>
+        <p>{{ state.body }}</p>
+      </div>
+      <a class="btn btn-primary" :href="runHref">{{ state.action }}</a>
     </section>
   </div>
 </template>
 
 <style scoped>
 .shared {
-  padding: 36px 0 24px;
+  padding: 28px 0 24px;
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
-.shared-note {
-  font-size: 14px;
-  color: var(--muted);
+.share-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.empty-state {
+.banner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+
+.banner-pill .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.state-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 32px 28px;
+  border-radius: var(--radius-lg);
+  padding: 30px 28px;
   display: grid;
-  gap: 12px;
-  max-width: 620px;
+  grid-template-columns: auto 1fr;
+  column-gap: 16px;
+  row-gap: 16px;
+  align-items: start;
+  max-width: 640px;
   box-shadow: var(--shadow);
 }
 
-.empty-state h2 {
-  font-size: 22px;
-}
-
-.empty-state p {
+.state-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
   color: var(--muted);
-  font-size: 15px;
 }
 
-.empty-state .btn {
+.state-icon .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.state-copy h2 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.state-copy p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.state-card .btn {
+  grid-column: 1 / -1;
   justify-self: start;
-  margin-top: 4px;
 }
 </style>

@@ -26,28 +26,31 @@ export interface UiStrings {
   test: {
     stages: Record<'env' | 'ice' | 'nat' | 'turn' | 'turnRelay' | 'capabilities' | 'loopback' | 'media', string>;
     stunLabel: string;
-    stunHint: string;
+    stunPlaceholder: string;
     turnLabel: string;
     optional: string;
-    turnHint: string;
+    addTurn: string;
+    turnUriPlaceholder: string;
     turnUriAria: string;
     turnUserPlaceholder: string;
     turnUserAria: string;
     turnCredentialPlaceholder: string;
     turnCredentialAria: string;
     remove: string;
-    addTurn: string;
     loopbackLabel: string;
-    loopbackHint: string;
+    loopbackCaption: string;
     devicesLabel: string;
-    devicesHint: string;
+    devicesCaption: string;
     running: string;
     runAgain: string;
     runDiagnostic: string;
     cancel: string;
-    typicalRun: string;
-    privacyLine: string;
+    localChip: string;
+    durationChip: string;
+    setupSummary: (opts: { stun: number; turn: number; loopback: boolean; devices: boolean }) => string;
+    editSetup: string;
     progressAria: string;
+    cancelledLabel: string;
     statusLabels: { pending: string; running: string; done: string; skipped: string };
     errorPrefix: string;
     cancelledNotice: string;
@@ -66,19 +69,23 @@ export interface UiStrings {
     downloadJson: string;
     printPdf: string;
     summaryAria: string;
-    summaryLabels: Record<FindingStatus, string>;
+    /** Singular/plural pair for filter labels, e.g. ["warning", "warnings"]. */
+    summaryLabels: Record<FindingStatus, [string, string]>;
+    filterAria: string;
+    filterAll: string;
+    noMatches: string;
     none: string;
     credentials: (state: 'masked' | 'absent') => string;
     groups: Record<CheckGroup, string>;
     statuses: Record<FindingStatus, string>;
-    whatToTry: string;
+    nextStep: string;
     evidence: string;
     footer: string;
     /** Shown when the report text language differs from the page language. */
     reportLanguageNote: (reportLocale: Locale) => string;
   };
   shared: {
-    viewingNote: string;
+    bannerLabel: string;
     runOwn: string;
     emptyTitle: string;
     emptyBody: string;
@@ -95,14 +102,14 @@ export interface UiStrings {
   };
   compare: {
     title: string;
-    intro: string;
-    importLabel: string;
+    dropTitle: string;
+    dropSub: string;
     fileButton: string;
-    orPaste: string;
+    dropActive: string;
+    pasteLabel: string;
     pastePlaceholder: string;
     compareButton: string;
     clearButton: string;
-    privacyNote: string;
     errors: Record<
       | 'empty'
       | 'invalid-json'
@@ -125,11 +132,12 @@ export interface UiStrings {
     same: string;
     different: string;
     languageNote: (peerLocale: Locale) => string;
-    headline: (differing: number, total: number) => string;
+    summaryLine: (differing: number, total: number) => string;
     allSame: string;
     summaryLabels: Record<'worse' | 'better' | 'changed' | 'onlyA' | 'onlyB' | 'same', string>;
     toneLabels: Record<CompareTone, string>;
-    onlyDiff: string;
+    filterAll: string;
+    filterDiff: string;
     evidenceChanges: string;
   };
 }
@@ -154,66 +162,70 @@ const en: UiStrings = {
   test: {
     stages: {
       env: 'Environment',
-      ice: 'ICE candidate gathering',
-      nat: 'NAT comparison (two STUN lookups)',
-      turn: 'TURN relay probes (UDP / TCP / TLS)',
-      turnRelay: 'TURN relay traffic test',
-      capabilities: 'Codec capabilities',
-      loopback: 'Loopback baseline',
-      media: 'Device check',
+      ice: 'ICE candidates',
+      nat: 'NAT comparison',
+      turn: 'TURN relay probes',
+      turnRelay: 'TURN traffic test',
+      capabilities: 'Codecs',
+      loopback: 'Loopback',
+      media: 'Devices',
     },
     stunLabel: 'STUN servers',
-    stunHint: 'One URI per line. Used to discover your public address and to compare NAT mappings.',
+    stunPlaceholder: 'stun:stun.l.google.com:19302\nstun:stun.cloudflare.com:3478',
     turnLabel: 'TURN servers',
     optional: 'optional',
-    turnHint:
-      'Tested separately over UDP, TCP and TLS. Credentials are used for the probe only and never appear in the report.',
+    addTurn: 'Add TURN server',
+    turnUriPlaceholder: 'turn:turn.example.com:3478',
     turnUriAria: 'TURN URI',
     turnUserPlaceholder: 'username',
     turnUserAria: 'TURN username',
     turnCredentialPlaceholder: 'credential',
     turnCredentialAria: 'TURN credential',
     remove: 'Remove',
-    addTurn: '+ Add TURN server',
-    loopbackLabel: 'Run the loopback baseline',
-    loopbackHint: '(in-page DataChannel, not internet speed)',
-    devicesLabel: 'Check camera and microphone',
-    devicesHint: '(asks for permission)',
+    loopbackLabel: 'Loopback baseline',
+    loopbackCaption: 'In-page DataChannel RTT & throughput',
+    devicesLabel: 'Device check',
+    devicesCaption: 'Camera & microphone · asks permission',
     running: 'Running…',
     runAgain: 'Run again',
     runDiagnostic: 'Run diagnostic',
     cancel: 'Cancel',
-    typicalRun: 'Typical run: 5–15 seconds.',
-    privacyLine:
-      'Everything runs in this browser tab. Nothing is uploaded — not the servers you enter, not the results.',
+    localChip: 'Runs locally',
+    durationChip: '~5–15 s',
+    setupSummary: ({ stun, turn, loopback, devices }) =>
+      `STUN ×${stun} · TURN ${turn ? `×${turn}` : 'off'} · Loopback ${loopback ? 'on' : 'off'} · Devices ${devices ? 'on' : 'off'}`,
+    editSetup: 'Edit setup',
     progressAria: 'Progress',
-    statusLabels: { pending: '', running: 'running', done: 'done', skipped: 'skipped' },
+    cancelledLabel: 'Cancelled',
+    statusLabels: { pending: 'pending', running: 'running', done: 'done', skipped: 'skipped' },
     errorPrefix: 'The run failed: ',
-    cancelledNotice:
-      'The run was cancelled early. Checks that had not finished are reported as skipped; run again for a complete report.',
+    cancelledNotice: 'Cancelled early. Unfinished checks are marked skipped; run again for a complete report.',
     shareLongNote: (length) =>
-      `This run produced an unusually long share link (${length} characters). Some chat apps truncate long links; use "Download JSON" to keep the full report.`,
+      `This share link is unusually long (${length} characters) and may be truncated by chat apps. Use "Download JSON" to keep the full report.`,
   },
   report: {
     aria: 'Diagnostic report',
     eyebrow: 'WebRTC diagnostic report',
     onPlatform: (browser, platform) => `${browser} on ${platform}`,
-    generated: (date, name, version) => `Generated ${date} · ${name} ${version}`,
+    generated: (date, name, version) => `${date} · ${name} ${version}`,
     secureContext: 'secure context',
     notSecureContext: 'not a secure context',
-    copyIdle: 'Copy share link',
+    copyIdle: 'Copy link',
     copyCopied: 'Copied',
     copyFailed: 'Copy failed',
-    downloadJson: 'Download JSON',
-    printPdf: 'Print / PDF',
-    summaryAria: 'Summary',
+    downloadJson: 'JSON',
+    printPdf: 'PDF',
+    summaryAria: 'Summary and filter',
     summaryLabels: {
-      fail: 'failed',
-      warn: 'warnings',
-      pass: 'passed',
-      info: 'info',
-      skip: 'skipped',
+      fail: ['failure', 'failures'],
+      warn: ['warning', 'warnings'],
+      pass: ['passed', 'passed'],
+      info: ['info', 'info'],
+      skip: ['skipped', 'skipped'],
     },
+    filterAria: 'Filter checks by status',
+    filterAll: 'All',
+    noMatches: 'No checks match this filter.',
     none: 'none',
     credentials: (state) => (state === 'masked' ? 'credentials masked' : 'no credentials'),
     groups: {
@@ -232,25 +244,21 @@ const en: UiStrings = {
       info: 'Info',
       skip: 'Skipped',
     },
-    whatToTry: 'What to try:',
+    nextStep: 'Next step',
     evidence: 'Evidence',
-    footer:
-      'Generated locally in your browser. This report contains no TURN credentials, IP addresses in the inputs are masked, and the share link stores the collected parameters in the URL fragment, which is never sent to a server — the report page rebuilds the findings from them.',
+    footer: 'Generated locally in your browser · no credentials or raw IP addresses in this report.',
     reportLanguageNote: (reportLocale) =>
-      `This report was written in ${reportLocale === 'zh' ? 'Chinese' : 'English'} when it was generated; the findings below keep that language.`,
+      `Written in ${reportLocale === 'zh' ? 'Chinese' : 'English'} when generated; findings keep that language.`,
   },
   shared: {
-    viewingNote: 'You are viewing a shared report.',
-    runOwn: 'Run your own diagnostic',
+    bannerLabel: 'Shared report',
+    runOwn: 'Run my own diagnostic',
     emptyTitle: 'No report in this link',
-    emptyBody:
-      "This page shows a report that is stored inside the link's fragment. Nothing to decode was found here.",
-    unsupportedTitle: 'This report was created by a newer version',
-    unsupportedBody:
-      'The link uses a report format this page cannot read yet. Open it on the site that produced it, or run a fresh diagnostic here.',
-    damagedTitle: 'This link is damaged or incomplete',
-    damagedBody:
-      'The report payload in the link could not be decoded. Long links are sometimes cut off when copied — ask for it again, or run a new diagnostic.',
+    emptyBody: 'There is no report data in this link.',
+    unsupportedTitle: 'Created by a newer version',
+    unsupportedBody: 'This link uses a format this page cannot read yet.',
+    damagedTitle: 'This link is incomplete',
+    damagedBody: 'The report data could not be decoded — long links are sometimes cut off when copied.',
     runDiagnostic: 'Run a diagnostic',
     runNew: 'Run a new diagnostic',
   },
@@ -260,28 +268,26 @@ const en: UiStrings = {
   },
   compare: {
     title: 'Compare with another report',
-    intro:
-      'Ask the other person to run the diagnostic on their device, then send you the JSON file from "Download JSON" — or just paste their share link. Both reports are compared in this browser and the imported report is never uploaded.',
-    importLabel: 'The other person’s report',
+    dropTitle: 'Import the other report',
+    dropSub: 'Drop a JSON file, choose one, or paste a share link below',
     fileButton: 'Choose JSON file',
-    orPaste: 'or paste a report JSON / share link',
-    pastePlaceholder: 'Paste the exported report JSON or a share link (https://…/report#v=3&d=…)',
-    compareButton: 'Compare reports',
+    dropActive: 'Drop to import',
+    pasteLabel: 'Paste report JSON or a share link',
+    pastePlaceholder: 'Paste report JSON or a share link (https://…/report#v=3&d=…)',
+    compareButton: 'Compare',
     clearButton: 'Clear',
-    privacyNote: 'The imported report stays in this tab only.',
     errors: {
       empty: 'Paste a report JSON or share link first.',
-      'invalid-json': 'That looks like JSON but it could not be parsed. Make sure the whole file was copied.',
-      'not-report': 'This is not a WebRTC Diag report. Use the file from "Download JSON" or a share link.',
+      'invalid-json': 'That looks like JSON but could not be parsed. Check that the whole file was copied.',
+      'not-report': 'Not a WebRTC Diag report. Use a file from "JSON" or a share link.',
       'damaged-link': 'The share link is damaged or incomplete. Ask for a fresh link or the JSON file.',
-      'unsupported-link-version': 'That share link was created by a newer version of this tool than this page.',
-      'file-too-large': 'That file is larger than 2 MB and does not look like a diagnostic report.',
-      'file-read-error': 'The file could not be read. Try copying its text into the box instead.',
+      'unsupported-link-version': 'This share link was created by a newer version of the tool.',
+      'file-too-large': 'That file is larger than 2 MB and does not look like a report.',
+      'file-read-error': 'The file could not be read. Try pasting its text instead.',
     },
     baseLabel: 'This report',
-    peerLabel: 'Imported report',
-    importedFrom: (source) =>
-      source === 'json' ? 'Parsed from the report JSON' : 'Rebuilt from the share link',
+    peerLabel: 'Imported',
+    importedFrom: (source) => (source === 'json' ? 'JSON' : 'Share link'),
     removeImported: 'Remove imported report',
     browserLabel: 'Browser',
     timeLabel: 'Generated',
@@ -289,17 +295,17 @@ const en: UiStrings = {
     turnLabel: 'TURN',
     none: 'none',
     same: 'same',
-    different: 'different',
+    different: 'differs',
     languageNote: (peerLocale) =>
-      `The imported report was generated in ${peerLocale === 'zh' ? 'Chinese' : 'English'}; its finding titles keep that language.`,
-    headline: (differing, total) => `Of ${total} checks across both reports, ${differing} differ.`,
-    allSame: 'No differences: both reports produced the same checks and evidence.',
+      `Imported report is in ${peerLocale === 'zh' ? 'Chinese' : 'English'}; its titles keep that language.`,
+    summaryLine: (differing, total) => `${total} checks · ${differing} differ`,
+    allSame: 'Both reports match on every check and evidence value',
     summaryLabels: {
       worse: 'worse',
       better: 'improved',
       changed: 'evidence changed',
-      onlyA: 'only in this report',
-      onlyB: 'only in imported',
+      onlyA: 'only here',
+      onlyB: 'only imported',
       same: 'same',
     },
     toneLabels: {
@@ -307,11 +313,12 @@ const en: UiStrings = {
       better: 'Improved',
       changed: 'Changed',
       same: 'Same',
-      'only-a': 'Only in this report',
-      'only-b': 'Only in imported report',
+      'only-a': 'Only here',
+      'only-b': 'Only imported',
     },
-    onlyDiff: 'Show differences only',
-    evidenceChanges: 'Evidence differences',
+    filterAll: 'All',
+    filterDiff: 'Differences',
+    evidenceChanges: 'Evidence',
   },
 };
 
@@ -335,62 +342,69 @@ const zh: UiStrings = {
   test: {
     stages: {
       env: '运行环境',
-      ice: 'ICE 候选收集',
-      nat: 'NAT 对比（两次 STUN 查询）',
-      turn: 'TURN 中继探测（UDP / TCP / TLS）',
-      turnRelay: 'TURN 中继转发实测',
-      capabilities: '编解码器能力',
+      ice: 'ICE 候选',
+      nat: 'NAT 对比',
+      turn: 'TURN 中继探测',
+      turnRelay: 'TURN 转发实测',
+      capabilities: '编解码器',
       loopback: '回环基线',
       media: '设备检查',
     },
     stunLabel: 'STUN 服务器',
-    stunHint: '每行一个 URI。用于发现你的公网地址，并比较 NAT 映射。',
+    stunPlaceholder: 'stun:stun.l.google.com:19302\nstun:stun.cloudflare.com:3478',
     turnLabel: 'TURN 服务器',
     optional: '可选',
-    turnHint: '分别通过 UDP、TCP 和 TLS 测试。凭据仅用于本次探测，绝不会出现在报告中。',
+    addTurn: '添加 TURN 服务器',
+    turnUriPlaceholder: 'turn:turn.example.com:3478',
     turnUriAria: 'TURN URI',
     turnUserPlaceholder: '用户名',
     turnUserAria: 'TURN 用户名',
     turnCredentialPlaceholder: '凭据',
     turnCredentialAria: 'TURN 凭据',
     remove: '移除',
-    addTurn: '+ 添加 TURN 服务器',
-    loopbackLabel: '运行回环基线',
-    loopbackHint: '（页内 DataChannel，不代表公网速度）',
-    devicesLabel: '检查摄像头和麦克风',
-    devicesHint: '（会请求权限）',
+    loopbackLabel: '回环基线',
+    loopbackCaption: '页内 DataChannel 往返与吞吐',
+    devicesLabel: '设备检查',
+    devicesCaption: '摄像头与麦克风 · 会请求权限',
     running: '运行中…',
     runAgain: '重新运行',
     runDiagnostic: '运行诊断',
     cancel: '取消',
-    typicalRun: '通常耗时 5–15 秒。',
-    privacyLine: '所有操作都在这个浏览器标签页中完成，不会上传任何内容——包括你填写的服务器和检测结果。',
+    localChip: '仅本机运行',
+    durationChip: '约 5–15 秒',
+    setupSummary: ({ stun, turn, loopback, devices }) =>
+      `STUN ×${stun} · TURN ${turn ? `×${turn}` : '未配置'} · 回环${loopback ? '开' : '关'} · 设备${devices ? '开' : '关'}`,
+    editSetup: '调整参数',
     progressAria: '进度',
-    statusLabels: { pending: '', running: '进行中', done: '已完成', skipped: '已跳过' },
+    cancelledLabel: '已取消',
+    statusLabels: { pending: '未开始', running: '进行中', done: '已完成', skipped: '已跳过' },
     errorPrefix: '运行失败：',
-    cancelledNotice: '运行被提前取消。尚未完成的检查会标记为已跳过；如需完整报告，请重新运行。',
-    shareLongNote: (length) => `本次运行的分享链接较长（${length} 个字符）。部分聊天软件可能会截断长链接；你可以用“下载 JSON”保存完整报告。`,
+    cancelledNotice: '已取消。未完成的检查标记为跳过，重新运行可获得完整报告。',
+    shareLongNote: (length) => `分享链接较长（${length} 字符），可能被聊天软件截断；可用“JSON”保存完整报告。`,
   },
   report: {
     aria: '诊断报告',
     eyebrow: 'WebRTC 诊断报告',
     onPlatform: (browser, platform) => `${browser} · ${platform}`,
-    generated: (date, name, version) => `生成时间 ${date} · ${name} ${version}`,
+    generated: (date, name, version) => `${date} · ${name} ${version}`,
     secureContext: '安全上下文',
     notSecureContext: '非安全上下文',
-    copyIdle: '复制分享链接',
+    copyIdle: '复制链接',
     copyCopied: '已复制',
     copyFailed: '复制失败',
-    downloadJson: '下载 JSON',
-    printPdf: '打印 / PDF',
-    summaryAria: '汇总',
+    downloadJson: 'JSON',
+    printPdf: 'PDF',
+    summaryAria: '汇总与筛选',
     summaryLabels: {
-      fail: '项失败',
-      warn: '项警告',
-      pass: '项通过',
-      info: '项信息',
-      skip: '项跳过',
+      fail: ['项失败', '项失败'],
+      warn: ['项警告', '项警告'],
+      pass: ['项通过', '项通过'],
+      info: ['项信息', '项信息'],
+      skip: ['项跳过', '项跳过'],
     },
+    filterAria: '按状态筛选检查项',
+    filterAll: '全部',
+    noMatches: '没有符合筛选条件的检查。',
     none: '无',
     credentials: (state) => (state === 'masked' ? '凭据已隐藏' : '无凭据'),
     groups: {
@@ -409,22 +423,21 @@ const zh: UiStrings = {
       info: '信息',
       skip: '跳过',
     },
-    whatToTry: '建议尝试：',
+    nextStep: '下一步',
     evidence: '证据',
-    footer:
-      '本报告在你的浏览器本地生成。报告不包含任何 TURN 凭据，输入中的 IP 地址已打码，分享链接把采集到的参数存放在 URL fragment 中（不会发送到服务器），打开分享页时会用这些参数重建报告。',
+    footer: '在浏览器本地生成 · 报告中不含凭据与原始 IP 地址',
     reportLanguageNote: (reportLocale) =>
-      `这份报告生成时使用的语言是${reportLocale === 'zh' ? '中文' : '英文'}，以下检查内容保持该语言。`,
+      `生成时使用${reportLocale === 'zh' ? '中文' : '英文'}，以下检查保持该语言。`,
   },
   shared: {
-    viewingNote: '你正在查看一份分享的报告。',
-    runOwn: '运行你自己的诊断',
+    bannerLabel: '分享报告',
+    runOwn: '运行我自己的诊断',
     emptyTitle: '此链接中没有报告',
-    emptyBody: '本页面用于展示存放在链接 fragment 中的报告，但这里没有可解码的内容。',
+    emptyBody: '链接里没有可解码的报告数据。',
     unsupportedTitle: '这份报告由更新版本生成',
-    unsupportedBody: '链接使用的报告格式当前页面还无法读取。请在生成它的站点打开，或在这里重新运行一次诊断。',
-    damagedTitle: '链接已损坏或不完整',
-    damagedBody: '链接中的报告数据无法解码。较长的链接在复制时可能被截断——请对方重新发送，或重新运行一次诊断。',
+    unsupportedBody: '链接格式当前页面还无法读取。',
+    damagedTitle: '链接不完整',
+    damagedBody: '报告数据无法解码——长链接在复制时可能被截断。',
     runDiagnostic: '运行诊断',
     runNew: '重新运行诊断',
   },
@@ -434,27 +447,26 @@ const zh: UiStrings = {
   },
   compare: {
     title: '与另一份报告对比',
-    intro:
-      '让对方在出问题的设备上运行一次诊断，点击报告右上角的“下载 JSON”把文件发给你，或者直接粘贴对方的分享链接。两份报告都在本机浏览器里对比，导入的报告不会上传。',
-    importLabel: '对方报告',
+    dropTitle: '导入对方的报告',
+    dropSub: '拖入或选择 JSON 文件，也可以在下方粘贴分享链接',
     fileButton: '选择 JSON 文件',
-    orPaste: '或粘贴报告 JSON / 分享链接',
-    pastePlaceholder: '粘贴导出的报告 JSON，或分享链接（https://…/report#v=3&d=…）',
-    compareButton: '开始对比',
+    dropActive: '松开即可导入',
+    pasteLabel: '粘贴报告 JSON 或分享链接',
+    pastePlaceholder: '粘贴报告 JSON 或分享链接（https://…/report#v=3&d=…）',
+    compareButton: '对比',
     clearButton: '清空',
-    privacyNote: '导入的报告只保留在当前标签页中。',
     errors: {
       empty: '请先粘贴报告 JSON 或分享链接。',
       'invalid-json': '内容看起来像 JSON，但解析失败。请确认整个文件都已复制完整。',
-      'not-report': '这不是 WebRTC Diag 的报告。请使用“下载 JSON”导出的文件，或粘贴分享链接。',
+      'not-report': '这不是 WebRTC Diag 的报告。请使用“JSON”导出的文件，或粘贴分享链接。',
       'damaged-link': '分享链接已损坏或不完整，请让对方重新发送链接或 JSON 文件。',
       'unsupported-link-version': '这个分享链接由更新版本的工具生成，当前页面还无法读取。',
       'file-too-large': '文件超过 2 MB，看起来不是一份诊断报告。',
       'file-read-error': '文件读取失败，可以尝试把文件里的文本直接粘贴到输入框。',
     },
-    baseLabel: '当前报告',
-    peerLabel: '导入的报告',
-    importedFrom: (source) => (source === 'json' ? '来自报告 JSON' : '由分享链接重算'),
+    baseLabel: '本报告',
+    peerLabel: '导入',
+    importedFrom: (source) => (source === 'json' ? 'JSON' : '分享链接'),
     removeImported: '移除导入的报告',
     browserLabel: '浏览器',
     timeLabel: '生成时间',
@@ -465,25 +477,26 @@ const zh: UiStrings = {
     different: '不同',
     languageNote: (peerLocale) =>
       `导入的报告生成时使用的是${peerLocale === 'zh' ? '中文' : '英文'}，其检查标题保持该语言。`,
-    headline: (differing, total) => `两份报告合并后共 ${total} 项检查，其中 ${differing} 项存在差异。`,
-    allSame: '没有差异：两份报告的检查结果和证据完全一致。',
+    summaryLine: (differing, total) => `共 ${total} 项检查 · ${differing} 项有差异`,
+    allSame: '两份报告的检查与证据完全一致',
     summaryLabels: {
-      worse: '项变差',
-      better: '项改善',
-      changed: '项证据变化',
-      onlyA: '项仅当前报告',
-      onlyB: '项仅导入报告',
-      same: '项一致',
+      worse: '变差',
+      better: '改善',
+      changed: '证据变化',
+      onlyA: '仅本报告',
+      onlyB: '仅导入',
+      same: '一致',
     },
     toneLabels: {
       worse: '变差',
       better: '改善',
       changed: '变化',
       same: '一致',
-      'only-a': '仅当前报告',
-      'only-b': '仅导入报告',
+      'only-a': '仅本报告',
+      'only-b': '仅导入',
     },
-    onlyDiff: '仅显示差异项',
+    filterAll: '全部',
+    filterDiff: '仅差异',
     evidenceChanges: '证据差异',
   },
 };
