@@ -55,21 +55,25 @@ jobs:
 
       - name: Start TURN server
         run: |
-          sudo turnserver --no-cli --no-tls --no-dtls -a -u lab:lab -r smoke --allow-loopback-peers -L 127.0.0.1 -E 127.0.0.1 -p 34780 --log-file=/tmp/coturn.log -v > /tmp/coturn-stdout.log 2>&1 &
-          for i in $(seq 1 40); do (exec 3<>/dev/tcp/127.0.0.1/34780) 2>/dev/null && break; sleep 0.5; done
+          # Firefox refuses loopback TURN hosts (error 701), so bind the runner's primary address.
+          IP=$(ip -4 addr show scope global | awk '/inet /{print $2; exit}' | cut -d/ -f1)
+          echo "TURN_HOST=$IP" >> "$GITHUB_ENV"
+          echo "TURN server on $IP:34780"
+          sudo turnserver --no-cli --no-tls --no-dtls -a -u lab:lab -r smoke --allow-loopback-peers -L "$IP" -E "$IP" -p 34780 --log-file=/tmp/coturn.log -v > /tmp/coturn-stdout.log 2>&1 &
+          for i in $(seq 1 40); do (exec 3<>/dev/tcp/$IP/34780) 2>/dev/null && break; sleep 0.5; done
           tail -5 /tmp/coturn-stdout.log || true
 
       - name: Build
         run: npm run build
 
       - name: Chromium WebRTC smoke
-        run: node scripts/e2e/webrtc-smoke.mjs --engine chromium --turn turn:127.0.0.1:34780 --user lab --pass lab
+        run: node scripts/e2e/webrtc-smoke.mjs --engine chromium --turn "turn:${TURN_HOST}:34780" --user lab --pass lab
 
       - name: WebKit WebRTC smoke
-        run: node scripts/e2e/webrtc-smoke.mjs --engine webkit --turn turn:127.0.0.1:34780 --user lab --pass lab
+        run: node scripts/e2e/webrtc-smoke.mjs --engine webkit --turn "turn:${TURN_HOST}:34780" --user lab --pass lab
 
       - name: Firefox WebRTC smoke
-        run: node scripts/e2e/webrtc-smoke.mjs --engine firefox --turn turn:127.0.0.1:34780 --user lab --pass lab --lenient
+        run: node scripts/e2e/webrtc-smoke.mjs --engine firefox --turn "turn:${TURN_HOST}:34780" --user lab --pass lab
 
       - name: Upload TURN log
         if: always()
