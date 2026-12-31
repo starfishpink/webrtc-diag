@@ -91,43 +91,42 @@ const probe = async ({ turnUrl, username, credential }) => {
   }
 
   // 2. two peers exchanging DataChannel messages through the relay
-  const e2e = { ok: false, rttMs: null, error: null, candidates: [] };
+  const e2e = { ok: false, rttMs: null, error: null };
   {
     const a = new RTCPeerConnection({ iceServers: ice, iceTransportPolicy: 'relay' });
     const b = new RTCPeerConnection({ iceServers: ice, iceTransportPolicy: 'relay' });
-    const pending = [];
-    a.onicecandidate = (e) => { if (e.candidate) { if (b.remoteDescription) b.addIceCandidate(e.candidate).catch(() => {}); else pending.push(['b', e.candidate]); } };
-    b.onicecandidate = (e) => { if (e.candidate) { if (a.remoteDescription) a.addIceCandidate(e.candidate).catch(() => {}); else pending.push(['a', e.candidate]); } };
+    const candsA = [];
+    const candsB = [];
+    let addedA = 0;
+    let addedB = 0;
+    a.onicecandidate = (e) => { if (e.candidate) candsA.push(e.candidate); };
+    b.onicecandidate = (e) => { if (e.candidate) candsB.push(e.candidate); };
     const dc = a.createDataChannel('smoke');
-    const received = new Promise((resolve) => { b.ondatachannel = (ev) => { ev.channel.onmessage = (m) => resolve(m.data); }; });
+    let got = null;
+    b.ondatachannel = (ev) => { ev.channel.onmessage = (m) => { got = m.data; }; };
     await a.setLocalDescription(await a.createOffer());
     await b.setRemoteDescription(a.localDescription);
-    for (const [side, c] of pending.splice(0)) await (side === 'b' ? b : a).addIceCandidate(c).catch(() => {});
     await b.setLocalDescription(await b.createAnswer());
     await a.setRemoteDescription(b.localDescription);
-    const open = new Promise((resolve, reject) => {
-      dc.onopen = () => resolve();
-      setTimeout(() => reject(new Error('datachannel did not open within 15s')), 15000);
-    });
-    try {
-      await open;
+    const openUntil = performance.now() + 15000;
+    while (performance.now() < openUntil && dc.readyState !== 'open') {
+      while (addedB < candsA.length) await b.addIceCandidate(candsA[addedB++]).catch(() => {});
+      while (addedA < candsB.length) await a.addIceCandidate(candsB[addedA++]).catch(() => {});
+      await sleep(100);
+    }
+    if (dc.readyState === 'open') {
       const t0 = performance.now();
       dc.send('ping');
-      const got = await Promise.race([received, sleep(8000).then(() => null)]);
+      const replyUntil = performance.now() + 5000;
+      while (got === null && performance.now() < replyUntil) await sleep(50);
       if (got === 'ping') {
         e2e.ok = true;
         e2e.rttMs = Math.round((performance.now() - t0) * 10) / 10;
       } else {
         e2e.error = 'no message came back through the relay';
       }
-    } catch (err) {
-      e2e.error = String(err && err.message ? err.message : err);
-    }
-    const stats = await a.getStats().catch(() => null);
-    if (stats) {
-      stats.forEach((s) => {
-        if (s.type === 'candidate-pair' && s.state === 'succeeded') e2e.candidates.push(`${s.localCandidateId}->${s.remoteCandidateId}`);
-      });
+    } else {
+      e2e.error = `datachannel did not open (state ${dc.readyState}) within 15s`;
     }
     a.close();
     b.close();
