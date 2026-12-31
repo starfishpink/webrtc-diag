@@ -113,6 +113,10 @@ function printReport(): void {
   window.print();
 }
 
+function splitUrls(urls: string): string[] {
+  return urls.split(/\s+/).filter(Boolean);
+}
+
 function evidenceEntries(finding: Finding): Array<[string, string | number | boolean | null]> {
   return Object.entries(finding.evidence);
 }
@@ -225,7 +229,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeprint', resetFilterBefor
         <dt>TURN</dt>
         <dd>
           <span v-for="(entry, index) in report.inputs.turn" :key="index" class="turn-entry">
-            <code v-for="url in entry.urls" :key="url" class="input-chip">{{ url }}</code>
+            <code v-for="url in splitUrls(entry.urls)" :key="url" class="input-chip">{{ url }}</code>
             <em class="cred">{{ t.credentials(entry.credential) }}</em>
           </span>
         </dd>

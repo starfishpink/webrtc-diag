@@ -2,7 +2,7 @@
 
 [![Live demo](https://img.shields.io/badge/live%20demo-starfishpink.github.io%2Fwebrtc--diag-brightgreen)](https://starfishpink.github.io/webrtc-diag/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-205%20passing-brightgreen.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-206%20passing-brightgreen.svg)](tests)
 [![Status](https://img.shields.io/badge/status-early%20alpha-orange.svg)](#status)
 [![Astro + Vue](https://img.shields.io/badge/Astro%207%20%2B%20Vue%203-TypeScript-1f5fd6.svg)](https://astro.build)
 
@@ -94,7 +94,7 @@ npm run dev        # local dev server, usually http://localhost:4321/webrtc-diag
 | `npm run dev` | Start the Astro dev server |
 | `npm run build` | Build the static site into `dist/` |
 | `npm run preview` | Serve the production build locally |
-| `npm test` | Run the Vitest suite (205 tests) |
+| `npm test` | Run the Vitest suite (206 tests) |
 | `npm run typecheck` | Type-check the TypeScript core and tests (`tsc --noEmit`) |
 
 ## Testing

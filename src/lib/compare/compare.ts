@@ -83,7 +83,7 @@ function metaOf(report: ReportDocument): ReportMeta {
     generatedAt: report.generatedAt,
     locale: report.locale === 'zh' ? 'zh' : 'en',
     stun: [...report.inputs.stun],
-    turn: report.inputs.turn.map((entry) => entry.urls),
+    turn: report.inputs.turn.flatMap((entry) => entry.urls.split(/\s+/).filter(Boolean)),
   };
 }
 

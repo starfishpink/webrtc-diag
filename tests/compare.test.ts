@@ -163,6 +163,27 @@ describe('compareReports', () => {
     expect(comparison.b.turn).toEqual(['turn:turn.example.com:3478']);
   });
 
+  it('splits space-joined TURN URLs into separate metadata entries', () => {
+    const a = reportOf([]);
+    const b = reportOf([], {
+      inputs: {
+        stun: [],
+        turn: [
+          {
+            urls: 'turn:turn.example.com:3478?transport=udp turn:turn.example.com:3478?transport=tcp',
+            credential: 'absent',
+          },
+        ],
+      },
+    });
+    const comparison = compareReports(a, b);
+    expect(comparison.b.turn).toEqual([
+      'turn:turn.example.com:3478?transport=udp',
+      'turn:turn.example.com:3478?transport=tcp',
+    ]);
+    expect(comparison.inputsDiffer).toBe(true);
+  });
+
   it('compares realistic reports with TURN relay results', () => {
     const run = makeRun({
       inputs: {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import ReportCompare from './ReportCompare.vue';
 import ReportView from './ReportView.vue';
 import { uiStrings } from '../i18n/ui';
@@ -104,6 +104,9 @@ const restoredPeerHash = computed(() => {
   if (!hash) return undefined;
   return peerHashOf(hash) ?? undefined;
 });
+
+/** The summary is rendered as individual segments so each one stays on a line when wrapping. */
+const setupSummaryParts = computed(() => setupSummary.value.split(/\s*·\s*/).filter(Boolean));
 
 const parsedStun = computed(() => parseStunInput(stunText.value));
 const stunInvalid = computed(() => parsedStun.value.invalid);
@@ -256,14 +259,20 @@ function restoreFromHash(rawHash: string): boolean {
   return true;
 }
 
+/** True when a report was restored from the URL or tab snapshot on load. */
+let restoredOnLoad = false;
+
 function restoreInitialState(): void {
   const raw = window.location.hash.replace(/^#/, '');
   if (SHARE_HASH_PATTERN.test(raw)) {
-    restoreFromHash(raw);
+    restoredOnLoad = restoreFromHash(raw);
     return;
   }
   const snapshot = readSnapshot();
-  if (snapshot && restoreFromHash(snapshot)) replaceLocationHash(snapshot);
+  if (snapshot && restoreFromHash(snapshot)) {
+    replaceLocationHash(snapshot);
+    restoredOnLoad = true;
+  }
 }
 
 /** Recomputes the shown report in a new language, keeping every observation. */
@@ -396,14 +405,27 @@ function cancel(): void {
 }
 
 onBeforeUnmount(() => controller?.abort());
+
+// A report restored from a share link or tab snapshot should be visible right
+// away, even when the tool lives below the landing hero (or after a language
+// switch reloads the page at the top).
+onMounted(() => {
+  if (!restoredOnLoad) return;
+  requestAnimationFrame(() => {
+    document.getElementById('tool-root')?.scrollIntoView({ behavior: 'instant', block: 'start' });
+  });
+});
+
 </script>
 
 <template>
-  <div class="tool">
+  <div id="tool-root" class="tool">
     <div v-if="report && !showForm" class="config-bar no-print">
       <div class="bar-summary">
         <span class="bar-mark" :class="{ busy: running }" aria-hidden="true"></span>
-        <span class="bar-text">{{ setupSummary }}</span>
+        <span class="bar-text">
+          <span v-for="part in setupSummaryParts" :key="part" class="bar-seg">{{ part }}</span>
+        </span>
       </div>
       <div class="bar-actions">
         <button class="btn btn-ghost btn-small" type="button" :disabled="running" @click="configOpen = true">
@@ -664,10 +686,23 @@ onBeforeUnmount(() => controller?.abort());
 }
 
 .bar-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   font-size: 13px;
   color: var(--muted);
   font-family: var(--mono);
-  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.bar-seg {
+  white-space: nowrap;
+}
+
+.bar-seg + .bar-seg::before {
+  content: '·';
+  margin: 0 6px;
+  opacity: 0.55;
 }
 
 .bar-actions {

@@ -2,7 +2,7 @@
 
 [![在线体验](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-starfishpink.github.io%2Fwebrtc--diag-brightgreen)](https://starfishpink.github.io/webrtc-diag/zh/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-205%20passing-brightgreen.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-206%20passing-brightgreen.svg)](tests)
 [![Status](https://img.shields.io/badge/status-early%20alpha-orange.svg)](#状态)
 [![Astro + Vue](https://img.shields.io/badge/Astro%207%20%2B%20Vue%203-TypeScript-1f5fd6.svg)](https://astro.build)
 
@@ -94,7 +94,7 @@ npm run dev        # 本地开发服务器，通常是 http://localhost:4321/web
 | `npm run dev` | 启动 Astro 开发服务器 |
 | `npm run build` | 构建静态站点到 `dist/` |
 | `npm run preview` | 本地预览生产构建 |
-| `npm test` | 运行 Vitest 测试（205 个用例） |
+| `npm test` | 运行 Vitest 测试（206 个用例） |
 | `npm run typecheck` | 对 TypeScript 核心与测试做类型检查（`tsc --noEmit`） |
 
 ## 测试
