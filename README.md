@@ -2,7 +2,7 @@
 
 [![Live demo](https://img.shields.io/badge/live%20demo-starfishpink.github.io%2Fwebrtc--diag-brightgreen)](https://starfishpink.github.io/webrtc-diag/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-99%20passing-brightgreen.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-205%20passing-brightgreen.svg)](tests)
 [![Status](https://img.shields.io/badge/status-early%20alpha-orange.svg)](#status)
 [![Astro + Vue](https://img.shields.io/badge/Astro%207%20%2B%20Vue%203-TypeScript-1f5fd6.svg)](https://astro.build)
 
@@ -33,9 +33,10 @@ WebRTC Diag runs the checks a support engineer would run by hand, applies determ
 - **Loopback baseline** — DataChannel round-trip time and throughput between two peer connections in the same page, labelled as a browser-stack baseline, not internet speed.
 - **Device check (opt-in)** — probes microphone and camera separately, so a missing camera is reported as "no camera" rather than a permission error or a generic failure.
 - **Deterministic rule engine** — 17 rule functions, 46 stable finding ids, no AI in the core loop. Findings are reproducible and unit-tested.
-- **Bilingual** — full English and Chinese UI, landing page and report text (`/` and `/zh/`).
+- **Bilingual, always in your language** — full English and Chinese UI, landing page and report text (`/` and `/zh/`). Shared links and imported peer links are recomputed in the viewer's current language, and switching the page language recalculates the report on screen instead of discarding it.
+- **Forgiving address input** — paste STUN servers or TURN URIs in any shape (`host`, `host:port`, comma or newline separated, IPv6, inline `user:pass@`); on blur they are tidied into canonical form. An auto-format toggle (on by default) can be turned off to keep raw text, and invalid entries are flagged inline and block the run until fixed.
 - **Shareable report** — print to PDF, download JSON, or share a compact link that carries only the masked run parameters; the share page recomputes the report from them.
-- **Two-report comparison** — import the other person's exported report JSON or share link to get a side-by-side diff: checks aligned (TURN outcomes per transport), status changes by severity, evidence differences, and environment/input differences. Everything is compared locally in the browser.
+- **Two-report comparison** — import the other person's exported report JSON, share link or compare link to get a side-by-side diff: checks aligned (TURN outcomes per transport), status changes by severity, evidence differences, and environment/input differences. Swap sides, copy a compare link that opens the diff directly, export the comparison as JSON, or copy a Markdown summary. Everything is compared locally in the browser.
 
 ## What it checks
 
@@ -93,14 +94,16 @@ npm run dev        # local dev server, usually http://localhost:4321/webrtc-diag
 | `npm run dev` | Start the Astro dev server |
 | `npm run build` | Build the static site into `dist/` |
 | `npm run preview` | Serve the production build locally |
-| `npm test` | Run the Vitest suite (99 tests) |
+| `npm test` | Run the Vitest suite (205 tests) |
 | `npm run typecheck` | Type-check the TypeScript core and tests (`tsc --noEmit`) |
 
 ## Testing
 
 - `tests/rules.test.ts` — rule fixtures, wording assertions, invariants (`validateFindings`), determinism, Chinese localisation, media probe branches, and TURN relay traffic findings.
-- `tests/report.test.ts` — masking, report building, share parameter round-trips (including the relay test result), legacy `v=1` and `v=2` decoding, size budget, malformed/tampered payloads, locale handling, report JSON validation.
-- `tests/compare.test.ts` — check pairing, status/evidence diffs, metadata differences, JSON and share-link import, import error reasons.
+- `tests/turn-url.test.ts` — address normalisation and formatting: accepted/rejected STUN and TURN shapes, IPv6, port bounds, inline credentials, idempotence, invalid tokens left untouched, and the auto-format toggle.
+- `tests/report.test.ts` — masking, report building, share parameter round-trips (including the relay test result), legacy `v=1` and `v=2` decoding, size budget, malformed/tampered payloads, locale handling, viewer-language recomputation, compare links, report JSON validation.
+- `tests/compare.test.ts` — check pairing, status/evidence diffs, metadata differences, JSON and share-link import, peer links in the viewer's language, import error reasons.
+- `tests/compare-export.test.ts` — comparison JSON export shape, direction swapping, Markdown summary table and evidence lines, label localisation and escaping.
 - `tests/collect.test.ts` — candidate parsing, transport classification, ICE server grouping, relay test orchestration, IP/URL/text masking.
 
 ```bash
@@ -128,11 +131,11 @@ webrtc-diag/
 │  ├─ i18n/                       # English and Chinese UI/landing copy
 │  ├─ styles/global.css
 │  └─ lib/                        # framework-agnostic TypeScript core
-│     ├─ collect/                 # browser API wrappers + pure helpers
-│     ├─ compare/                 # report import and two-report comparison
+│     ├─ collect/                 # browser API wrappers + pure helpers (incl. address formatting)
+│     ├─ compare/                 # report import, two-report comparison and exports
 │     ├─ normalize/types.ts       # RunDocument, Finding, ReportDocument
 │     ├─ rules/                   # rule table, engine, invariants, localised messages
-│     └─ report/                  # masking, build, share parameter encoding
+│     └─ report/                  # masking, build, share parameter encoding (incl. compare links)
 ├─ tests/                         # Vitest suites and fixtures
 └─ public/                        # favicon, .nojekyll
 ```

@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { uiStrings } from '../i18n/ui';
 import { compareReports, type CompareTone } from '../lib/compare/compare';
-import { parsePeerReport, type PeerImportFailure } from '../lib/compare/import';
+import { buildCompareExport, buildCompareMarkdown, type CompareMarkdownLabels } from '../lib/compare/export';
+import { parsePeerReport, shareHashOf, type PeerImportFailure } from '../lib/compare/import';
 import type { CheckGroup, Locale, ReportDocument } from '../lib/normalize/types';
+import { compareShareHash, stripPeerHash } from '../lib/report/share';
 
 const props = defineProps<{
   baseReport: ReportDocument;
   locale: Locale;
+  /** Share link of the base report, used to build a compare link when the peer came as a link. */
+  shareUrl?: string;
+  /** Peer report carried by an opened compare link, so the comparison renders right away. */
+  initialPeer?: ReportDocument;
+  /** Share payload of that peer, so the compare link can be rebuilt after a reload. */
+  initialPeerHash?: string;
 }>();
 
 const t = computed(() => uiStrings(props.locale));
@@ -15,22 +23,86 @@ const c = computed(() => t.value.compare);
 const reportT = computed(() => t.value.report);
 
 type ErrorKey = PeerImportFailure | 'file-too-large' | 'file-read-error';
+type CopyTarget = 'link' | 'markdown';
+
+interface PeerState {
+  report: ReportDocument;
+  source: 'json' | 'link';
+  /** Share payload when the peer arrived as a link (or compare link). */
+  hash?: string;
+}
 
 const inputText = ref('');
-const peer = ref<{ report: ReportDocument; source: 'json' | 'link' } | null>(null);
+const peer = ref<PeerState | null>(
+  props.initialPeer
+    ? {
+        report: props.initialPeer,
+        source: 'link',
+        ...(props.initialPeerHash ? { hash: props.initialPeerHash } : {}),
+      }
+    : null,
+);
 const errorKey = ref<ErrorKey | null>(null);
 const dragging = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+const copied = ref<CopyTarget | null>(null);
+const copyFailed = ref(false);
 
 /** `diff` hides rows that are identical; `all` shows everything. */
 const mode = ref<'diff' | 'all'>('diff');
 const toneFilter = ref<CompareTone | null>(null);
+/** When true the imported report is shown on the left and drives A → B. */
+const swapped = ref(false);
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const GROUP_ORDER: CheckGroup[] = ['env', 'ice', 'nat', 'turn', 'loopback', 'codec', 'media'];
 
 const errorText = computed(() => (errorKey.value ? c.value.errors[errorKey.value] : null));
-const comparison = computed(() => (peer.value ? compareReports(props.baseReport, peer.value.report) : null));
+const comparison = computed(() => {
+  if (!peer.value) return null;
+  return swapped.value
+    ? compareReports(peer.value.report, props.baseReport)
+    : compareReports(props.baseReport, peer.value.report);
+});
+
+const leftLabel = computed(() => (swapped.value ? c.value.peerLabel : c.value.baseLabel));
+const rightLabel = computed(() => (swapped.value ? c.value.baseLabel : c.value.peerLabel));
+const onlyALabel = computed(() => (swapped.value ? c.value.summaryLabels.onlyB : c.value.summaryLabels.onlyA));
+const onlyBLabel = computed(() => (swapped.value ? c.value.summaryLabels.onlyA : c.value.summaryLabels.onlyB));
+
+function toneLabel(tone: CompareTone): string {
+  if (tone === 'only-a') return onlyALabel.value;
+  if (tone === 'only-b') return onlyBLabel.value;
+  return c.value.toneLabels[tone];
+}
+
+const sides = computed(() => {
+  const cmp = comparison.value;
+  const loaded = peer.value;
+  if (!cmp || !loaded) return null;
+  const peerIsLeft = swapped.value;
+  const note = loaded.report.locale !== props.locale ? c.value.languageNote(loaded.report.locale) : null;
+  return [
+    {
+      key: 'a' as const,
+      mark: 'side-a',
+      label: leftLabel.value,
+      meta: cmp.a,
+      peer: peerIsLeft,
+      source: peerIsLeft ? loaded.source : null,
+      languageNote: peerIsLeft ? note : null,
+    },
+    {
+      key: 'b' as const,
+      mark: 'side-b',
+      label: rightLabel.value,
+      meta: cmp.b,
+      peer: !peerIsLeft,
+      source: !peerIsLeft ? loaded.source : null,
+      languageNote: !peerIsLeft ? note : null,
+    },
+  ];
+});
 
 const visibleRows = computed(() => {
   if (!comparison.value) return [];
@@ -56,22 +128,48 @@ const tiles = computed(() => {
     { tone: 'worse', label: c.value.summaryLabels.worse, count: s.worse },
     { tone: 'better', label: c.value.summaryLabels.better, count: s.better },
     { tone: 'changed', label: c.value.summaryLabels.changed, count: s.changed },
-    { tone: 'only-a', label: c.value.summaryLabels.onlyA, count: s.onlyA },
-    { tone: 'only-b', label: c.value.summaryLabels.onlyB, count: s.onlyB },
+    { tone: 'only-a', label: onlyALabel.value, count: s.onlyA },
+    { tone: 'only-b', label: onlyBLabel.value, count: s.onlyB },
     { tone: 'same', label: c.value.summaryLabels.same, count: s.same },
   ];
   return entries.filter((entry) => entry.count > 0);
 });
 
+/** Compare link: the base share link with the peer payload appended, when the peer came as a link. */
+const compareUrl = computed(() => {
+  const baseUrl = props.shareUrl;
+  const peerHash = peer.value?.hash;
+  if (!baseUrl || !peerHash) return null;
+  const at = baseUrl.indexOf('#');
+  if (at < 0) return null;
+  const baseHash = stripPeerHash(baseUrl.slice(at + 1));
+  if (!/^v=\d+&d=/.test(baseHash)) return null;
+  return `${baseUrl.slice(0, at)}#${compareShareHash(baseHash, peerHash)}`;
+});
+
+// A parent may recompute the peer report (e.g. language change) or load another compare link.
+watch(
+  () => props.initialPeer,
+  (next) => {
+    if (!next) return;
+    const hash = props.initialPeerHash;
+    peer.value = { report: next, source: 'link', ...(hash ? { hash } : {}) };
+    swapped.value = false;
+    toneFilter.value = null;
+  },
+);
+
 function applyText(text: string): void {
-  const result = parsePeerReport(text);
+  const result = parsePeerReport(text, props.locale);
   if (!result.ok) {
     peer.value = null;
     errorKey.value = result.reason;
     return;
   }
   errorKey.value = null;
-  peer.value = { report: result.report, source: result.source };
+  const hash = result.source === 'link' ? shareHashOf(text) : null;
+  peer.value = { report: result.report, source: result.source, ...(hash ? { hash } : {}) };
+  swapped.value = false;
   mode.value = 'diff';
   toneFilter.value = null;
 }
@@ -130,6 +228,9 @@ function clearImport(): void {
   errorKey.value = null;
   toneFilter.value = null;
   mode.value = 'diff';
+  swapped.value = false;
+  copied.value = null;
+  copyFailed.value = false;
 }
 
 function selectTone(tone: CompareTone): void {
@@ -140,6 +241,107 @@ function selectTone(tone: CompareTone): void {
 function setMode(next: 'diff' | 'all'): void {
   mode.value = next;
   toneFilter.value = null;
+}
+
+function toggleSwap(): void {
+  swapped.value = !swapped.value;
+  toneFilter.value = null;
+}
+
+let copyTimer = 0;
+
+function fallbackCopy(text: string): void {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(area);
+  if (!ok) throw new Error('copy failed');
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else fallbackCopy(text);
+    return true;
+  } catch {
+    try {
+      fallbackCopy(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function flashCopy(target: CopyTarget, ok: boolean): void {
+  copied.value = ok ? target : null;
+  copyFailed.value = !ok;
+  window.clearTimeout(copyTimer);
+  copyTimer = window.setTimeout(() => {
+    copied.value = null;
+    copyFailed.value = false;
+  }, 2200);
+}
+
+async function copyCompareLink(): Promise<void> {
+  if (!compareUrl.value) return;
+  flashCopy('link', await copyText(compareUrl.value));
+}
+
+function markdownLabels(): CompareMarkdownLabels {
+  const cmp = c.value;
+  return {
+    title: cmp.title,
+    base: leftLabel.value,
+    peer: rightLabel.value,
+    browser: cmp.browserLabel,
+    generated: cmp.timeLabel,
+    stun: cmp.stunLabel,
+    turn: cmp.turnLabel,
+    none: cmp.none,
+    same: cmp.same,
+    different: cmp.different,
+    check: cmp.checkColumn,
+    change: cmp.changeColumn,
+    evidenceChanges: cmp.evidenceChanges,
+    summaryLine: cmp.summaryLine,
+    allSame: cmp.allSame,
+    summary: { ...cmp.summaryLabels, onlyA: onlyALabel.value, onlyB: onlyBLabel.value },
+    tone: {
+      worse: cmp.toneLabels.worse,
+      better: cmp.toneLabels.better,
+      changed: cmp.toneLabels.changed,
+      same: cmp.toneLabels.same,
+      'only-a': onlyALabel.value,
+      'only-b': onlyBLabel.value,
+    },
+    groups: reportT.value.groups,
+    statuses: reportT.value.statuses,
+  };
+}
+
+async function copyMarkdown(): Promise<void> {
+  if (!comparison.value) return;
+  flashCopy('markdown', await copyText(buildCompareMarkdown(comparison.value, markdownLabels())));
+}
+
+function downloadCompareJson(): void {
+  if (!comparison.value) return;
+  const doc = buildCompareExport(comparison.value, props.locale, new Date().toISOString());
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `webrtc-diag-compare-${doc.exportedAt.replace(/[:.]/g, '-')}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function formatDate(iso: string): string {
@@ -155,6 +357,8 @@ function formatValue(value: string | number | boolean | null | undefined): strin
   if (value === null || value === undefined) return '—';
   return String(value);
 }
+
+onBeforeUnmount(() => window.clearTimeout(copyTimer));
 </script>
 
 <template>
@@ -244,53 +448,72 @@ function formatValue(value: string | number | boolean | null | undefined): strin
           </svg>
           {{ comparison.differing === 0 ? c.allSame : c.summaryLine(comparison.differing, comparison.rows.length) }}
         </p>
-      </div>
-
-      <div class="meta-grid">
-        <div class="meta-card">
-          <p class="meta-label">
-            <span class="side-mark side-a" aria-hidden="true"></span>
-            {{ c.baseLabel }}
-          </p>
-          <p class="meta-line">
-            <span>{{ c.browserLabel }}</span> {{ comparison.a.browser }} · {{ comparison.a.platform }}
-          </p>
-          <p class="meta-line"><span>{{ c.timeLabel }}</span> {{ formatDate(comparison.a.generatedAt) }}</p>
-          <p class="meta-line">
-            <span>{{ c.stunLabel }}</span>
-            <code>{{ comparison.a.stun.length ? comparison.a.stun.join(', ') : c.none }}</code>
-          </p>
-          <p class="meta-line">
-            <span>{{ c.turnLabel }}</span>
-            <code>{{ comparison.a.turn.length ? comparison.a.turn.join(' ') : c.none }}</code>
-          </p>
+        <div class="result-actions no-print">
+          <button class="btn btn-ghost btn-small" type="button" :aria-pressed="swapped" @click="toggleSwap">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 7h11m0 0-3-3m3 3-3 3" />
+              <path d="M17 17H6m0 0 3-3m-3 3 3 3" />
+            </svg>
+            {{ c.swapSides }}
+          </button>
+          <button v-if="compareUrl" class="btn btn-ghost btn-small" type="button" @click="copyCompareLink">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2" />
+              <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2" />
+            </svg>
+            {{ copied === 'link' ? c.copiedLink : c.copyCompareLink }}
+          </button>
+          <button class="btn btn-ghost btn-small" type="button" @click="downloadCompareJson">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v10m0 0-4-4m4 4 4-4" />
+              <path d="M5 19h14" />
+            </svg>
+            {{ c.downloadJson }}
+          </button>
+          <button class="btn btn-ghost btn-small" type="button" @click="copyMarkdown">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="8" y="8" width="11" height="12" rx="2" />
+              <path d="M5 16V6a2 2 0 0 1 2-2h9" />
+            </svg>
+            {{ copied === 'markdown' ? c.copiedMarkdown : c.copyMarkdown }}
+          </button>
         </div>
+      </div>
+      <p v-if="copyFailed" class="notice notice-error no-print" role="alert">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 7.5v5.5" />
+          <circle cx="12" cy="16.2" r=".5" />
+        </svg>
+        {{ c.copyFailed }}
+      </p>
 
-        <div class="meta-card">
+      <div v-if="sides" class="meta-grid">
+        <div v-for="side in sides" :key="side.key" class="meta-card">
           <p class="meta-label">
-            <span class="side-mark side-b" aria-hidden="true"></span>
-            {{ c.peerLabel }}
-            <span class="chip chip-plain">{{ c.importedFrom(peer.source) }}</span>
+            <span class="side-mark" :class="side.mark" aria-hidden="true"></span>
+            {{ side.label }}
+            <span v-if="side.peer && side.source" class="chip chip-plain">{{ c.importedFrom(side.source) }}</span>
           </p>
           <p class="meta-line">
-            <span>{{ c.browserLabel }}</span> {{ comparison.b.browser }} · {{ comparison.b.platform }}
-            <span class="diff-chip" :class="{ differs: comparison.environmentDiffers }">
+            <span>{{ c.browserLabel }}</span> {{ side.meta.browser }} · {{ side.meta.platform }}
+            <span v-if="side.key === 'b'" class="diff-chip" :class="{ differs: comparison.environmentDiffers }">
               {{ comparison.environmentDiffers ? c.different : c.same }}
             </span>
           </p>
-          <p class="meta-line"><span>{{ c.timeLabel }}</span> {{ formatDate(comparison.b.generatedAt) }}</p>
+          <p class="meta-line"><span>{{ c.timeLabel }}</span> {{ formatDate(side.meta.generatedAt) }}</p>
           <p class="meta-line">
             <span>{{ c.stunLabel }}</span>
-            <code>{{ comparison.b.stun.length ? comparison.b.stun.join(', ') : c.none }}</code>
+            <code>{{ side.meta.stun.length ? side.meta.stun.join(', ') : c.none }}</code>
           </p>
           <p class="meta-line">
             <span>{{ c.turnLabel }}</span>
-            <code>{{ comparison.b.turn.length ? comparison.b.turn.join(' ') : c.none }}</code>
-            <span class="diff-chip" :class="{ differs: comparison.inputsDiffer }">
+            <code>{{ side.meta.turn.length ? side.meta.turn.join(' ') : c.none }}</code>
+            <span v-if="side.key === 'b'" class="diff-chip" :class="{ differs: comparison.inputsDiffer }">
               {{ comparison.inputsDiffer ? c.different : c.same }}
             </span>
           </p>
-          <p v-if="comparison.b.locale !== props.locale" class="lang-note">{{ c.languageNote(comparison.b.locale) }}</p>
+          <p v-if="side.languageNote" class="lang-note">{{ side.languageNote }}</p>
         </div>
       </div>
 
@@ -336,19 +559,19 @@ function formatValue(value: string | number | boolean | null | undefined): strin
                   {{ row.statusB ? reportT.statuses[row.statusB] : '—' }}
                 </span>
               </span>
-              <span class="tone-chip" :class="'tone-chip-' + row.tone">{{ c.toneLabels[row.tone] }}</span>
+              <span class="tone-chip" :class="'tone-chip-' + row.tone">{{ toneLabel(row.tone) }}</span>
             </div>
             <h5>{{ row.title }}</h5>
             <p v-if="row.a && row.b && row.a.title !== row.b.title" class="peer-title">
-              {{ c.peerLabel }}: {{ row.b.title }}
+              {{ rightLabel }}: {{ row.b.title }}
             </p>
             <div v-if="row.a && row.b && row.a.conclusion !== row.b.conclusion" class="conclusion-pair">
               <div class="concl">
-                <span class="side-tag"><em class="side-mark side-a" aria-hidden="true"></em>{{ c.baseLabel }}</span>
+                <span class="side-tag"><em class="side-mark side-a" aria-hidden="true"></em>{{ leftLabel }}</span>
                 <p>{{ row.a.conclusion }}</p>
               </div>
               <div class="concl">
-                <span class="side-tag"><em class="side-mark side-b" aria-hidden="true"></em>{{ c.peerLabel }}</span>
+                <span class="side-tag"><em class="side-mark side-b" aria-hidden="true"></em>{{ rightLabel }}</span>
                 <p>{{ row.b.conclusion }}</p>
               </div>
             </div>
@@ -540,9 +763,21 @@ function formatValue(value: string | number | boolean | null | undefined): strin
 
 .result-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.result-actions .icon {
+  width: 15px;
+  height: 15px;
 }
 
 .verdict {

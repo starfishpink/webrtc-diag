@@ -4,10 +4,11 @@
 
 In scope:
 
-- A single tool page where a user runs the diagnostic and reads a report.
+- A single tool page where a user runs the diagnostic and reads a report; STUN / TURN addresses are auto-formatted on blur (toggle on by default) and invalid entries block the run until fixed.
 - ICE candidate gathering, STUN reachability, NAT inference, TURN checks over UDP/TCP/TLS plus an end-to-end DataChannel traffic test through the relay, codec list, optional device check, loopback baseline.
 - Deterministic rule engine (17 rule functions, 46 distinct finding ids including per-transport TURN allocation and relay traffic findings, and per-device findings).
-- Report view, JSON download, print-to-PDF, URL-hash sharing, and local two-report comparison (import a peer's JSON export or share link and diff both reports check by check).
+- Report view, JSON download, print-to-PDF, URL-hash sharing, and local two-report comparison (import a peer's JSON export, share link or compare link, diff both reports check by check, swap sides, export JSON, copy a Markdown summary).
+- Shared reports, imported peer links and language switches always recompute findings in the viewer's current language.
 - English and Chinese copy (`/` and `/zh/`); static hosting on GitHub Pages.
 
 Out of scope for the first release:
@@ -29,6 +30,7 @@ Out of scope for the first release:
 | M5 | Chinese localisation (`/zh/`, language switch, localised findings) and GitHub Pages deployment | Done |
 | M6 | TURN relay end-to-end traffic test (`turnRelay` stage, `turn.relay-e2e-*` findings) and two-report comparison with JSON / share-link import (`src/lib/compare/`, `ReportCompare.vue`) | Done |
 | M7 | Interaction and visual design pass: design tokens for light/dark, sample-report hero, collapsible config and stage progress, filterable report, drag-and-drop comparison with tone tiles, shared-page state cards | Done |
+| M8 | Feature pass: address auto-format toggle with inline validation and unit tests (`turn-url.ts`), viewer-language recomputation for shared runs / peer links / language switches, compare exports (JSON + Markdown), side swap and direct compare links (`&peer=`) | Done |
 
 ## Project layout
 
@@ -43,25 +45,27 @@ webrtc-diag/
 │  ├─ layouts/Base.astro
 │  ├─ components/
 │  │  ├─ Landing.astro       # landing shell: hero + sample report card, check cards, step pipeline, privacy cards, FAQ
-│  │  ├─ WebRTCTest.vue      # collapsible config (STUN, on-demand TURN rows, loopback/device toggles), progress, summary bar
+│  │  ├─ WebRTCTest.vue      # collapsible config (STUN, on-demand TURN rows, loopback/device toggles, auto-format toggle), progress, summary bar
 │  │  ├─ ReportView.vue      # distribution bar, status filters, severity-sorted findings, copy link, JSON, print
-│  │  ├─ ReportCompare.vue   # dropzone / file / paste import, metadata cards, tone tiles, diff-only toggle
+│  │  ├─ ReportCompare.vue   # dropzone / file / paste import, metadata cards, tone tiles, swap, compare link, JSON / Markdown export
 │  │  └─ SharedReport.vue    # decodes /report#…: share banner + report + compare, or a single state card
 │  ├─ i18n/                  # UI strings and landing copy (en, zh)
 │  ├─ styles/global.css      # design tokens (light + dark), layout, component and print styles
 │  ├─ types/lz-string.d.ts
 │  └─ lib/                   # framework-agnostic, no Vue/Astro imports
-│     ├─ collect/            # browser API wrappers + pure helpers (incl. turn-relay.ts)
-│     ├─ compare/            # peer report import (JSON/link) and two-report diff
+│     ├─ collect/            # browser API wrappers + pure helpers (incl. turn-relay.ts, turn-url.ts)
+│     ├─ compare/            # peer report import (JSON/link), two-report diff and exports (JSON / Markdown)
 │     ├─ normalize/types.ts  # RunDocument, Finding, ReportDocument
 │     ├─ rules/              # rule table + engine + invariants
-│     └─ report/             # masking, build, share encoding
+│     └─ report/             # masking, build, share encoding (incl. compare links)
 ├─ tests/
 │  ├─ helpers.ts             # RunDocument fixtures
 │  ├─ rules.test.ts
 │  ├─ collect.test.ts
+│  ├─ turn-url.test.ts
 │  ├─ report.test.ts
-│  └─ compare.test.ts
+│  ├─ compare.test.ts
+│  └─ compare-export.test.ts
 └─ .github/workflows/ci.yml  # typecheck + tests + build
 ```
 
@@ -95,7 +99,7 @@ npm run preview    # serve the production build locally
 ## Known gaps / next steps
 
 - **Deploy**: `npm run build` writes the static site to `dist/` (including `.nojekyll`); publish that folder to the `gh-pages` branch. The current token used during setup lacked the `workflow` scope, so `.github/workflows/ci.yml` exists locally but is not on the remote yet — run `gh auth refresh -h github.com -s workflow` before pushing it.
-- **Manual browser verification** was done in Chromium on Windows (STUN srflx succeeded, NAT mapped-port difference was detected, loopback measured, and the TURN relay traffic path verified against a local TURN server). Firefox and Safari still need a manual pass, especially `onicecandidateerror` code differences.
+- **Manual browser verification** was done in Chromium on Windows (STUN srflx succeeded, NAT mapped-port difference was detected, loopback measured, and the TURN relay traffic path verified against a local TURN server; the address auto-format toggle, viewer-language recompute on both tool and shared pages, and the comparison actions / direct compare links were exercised against the local preview build). Firefox and Safari still need a manual pass, especially `onicecandidateerror` code differences.
 - **TURN**: the relay traffic test was exercised end to end against a local TURN server (`node-turn`) in Chromium — allocation, permissions, relay candidates and DataChannel echo over `relay`/`relay` candidates. A real coturn deployment in CI is still not covered; the auth-error and unreachable paths are covered by fixtures.
 - **Type checking of `.vue` files** is not wired up yet: `vue-tsc` does not support the TypeScript 7 toolchain used here.
 - **Theme**: light and dark follow `prefers-color-scheme`; all colours come from tokens defined in both themes (only the print stylesheet hardcodes black on white). The M7 design pass was manually verified in dark mode in Chromium and via token audit for light mode; a light-mode visual pass is still pending.

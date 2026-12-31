@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ReportCompare from './ReportCompare.vue';
 import ReportView from './ReportView.vue';
 import { uiStrings } from '../i18n/ui';
 import type { Locale } from '../lib/normalize/types';
-import { decodeShare, type DecodeResult } from '../lib/report/share';
+import { decodeShare, peerHashOf, stripPeerHash, type DecodeResult } from '../lib/report/share';
 import { withBase } from '../lib/url';
 
 const props = defineProps<{ locale: Locale }>();
@@ -30,14 +30,30 @@ const state = computed(() => {
   return { path: STATE_ICONS.damaged, title: t.value.damagedTitle, body: t.value.damagedBody, action: t.value.runNew };
 });
 
+/** Share link of the base report: the current URL without any `&peer=` part. */
+const baseShareUrl = computed(() => {
+  if (!outcome.value?.ok) return undefined;
+  const base = stripPeerHash(window.location.hash);
+  if (!/^v=\d+&d=/.test(base)) return undefined;
+  return `${window.location.origin}${window.location.pathname}${window.location.search}#${base}`;
+});
+
+const peerHash = computed(() => {
+  if (!outcome.value?.ok) return undefined;
+  return peerHashOf(window.location.hash) ?? undefined;
+});
+
+/** Decodes the link in the reader's language; the language switch reloads this page with the same hash. */
 function load(): void {
-  outcome.value = decodeShare(window.location.hash);
+  outcome.value = decodeShare(window.location.hash, props.locale);
 }
 
 onMounted(() => {
   load();
   window.addEventListener('hashchange', load);
 });
+
+watch(() => props.locale, load);
 
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', load);
@@ -61,7 +77,14 @@ onBeforeUnmount(() => {
         </a>
       </div>
       <ReportView :report="outcome.report" :locale="props.locale" />
-      <ReportCompare :base-report="outcome.report" :locale="props.locale" />
+      <ReportCompare
+        :key="outcome.report.generatedAt + (outcome.peer ? outcome.peer.generatedAt : '')"
+        :base-report="outcome.report"
+        :locale="props.locale"
+        :share-url="baseShareUrl"
+        :initial-peer="outcome.peer"
+        :initial-peer-hash="peerHash"
+      />
     </template>
 
     <section v-else-if="state" class="state-card">

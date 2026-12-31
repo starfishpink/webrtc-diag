@@ -2,7 +2,7 @@
 
 [![在线体验](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-starfishpink.github.io%2Fwebrtc--diag-brightgreen)](https://starfishpink.github.io/webrtc-diag/zh/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-99%20passing-brightgreen.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-205%20passing-brightgreen.svg)](tests)
 [![Status](https://img.shields.io/badge/status-early%20alpha-orange.svg)](#状态)
 [![Astro + Vue](https://img.shields.io/badge/Astro%207%20%2B%20Vue%203-TypeScript-1f5fd6.svg)](https://astro.build)
 
@@ -33,9 +33,10 @@ WebRTC Diag 把支持工程师手工会做的检查跑一遍，用确定性规�
 - **回环基线** —— 同页面两个对等连接之间的 DataChannel 往返时延与吞吐，明确标注为浏览器协议栈基线，不代表网速。
 - **设备检查（可选）** —— 麦克风与摄像头分别探测，没有摄像头时会报告“未检测到摄像头”，而不是误判为权限问题或泛化失败。
 - **确定性规则引擎** —— 17 个规则函数、46 个稳定 finding id，核心链路不接 AI；结论可复现、有单元测试。
-- **中英双语** —— 界面、落地页和报告文案均支持中英文（`/` 与 `/zh/`）。
+- **中英双语，始终跟随查看者语言** —— 界面、落地页和报告文案均支持中英文（`/` 与 `/zh/`）。分享链接和对端链接会按查看者当前语言重新计算结果；切换页面语言时会立即按新语言重算并保留报告，而不是丢弃已有结果。
+- **容错的地址输入** —— STUN 服务器或 TURN 地址可以按任意写法粘贴（`host`、`host:port`、逗号或换行分隔、IPv6、内联 `user:pass@`），离开输入框时自动整理成规范写法。自动格式化开关默认开启，可手动关闭以保留原始文本；无法识别的条目会就地标红并阻止运行，直到改好为止。
 - **可分享报告** —— 可打印/导出 PDF、下载 JSON，或分享一条只携带打码后运行参数的短链接；分享页会用这些参数重算报告。
-- **双报告对比** —— 导入对方导出的报告 JSON 或分享链接，得到逐项对比：同一检查对齐（TURN 结果按传输方式配对）、按严重程度标出状态变化、证据差异，以及运行环境与输入参数差异。对比全程在浏览器本地完成。
+- **双报告对比** —— 导入对方导出的报告 JSON、分享链接或对比链接，得到逐项对比：同一检查对齐（TURN 结果按传输方式配对）、按严重程度标出状态变化、证据差异，以及运行环境与输入参数差异。可以互换方向、复制对比链接（打开即直接显示对比）、导出对比 JSON，或复制 Markdown 摘要。对比全程在浏览器本地完成。
 
 ## 检查内容
 
@@ -93,14 +94,16 @@ npm run dev        # 本地开发服务器，通常是 http://localhost:4321/web
 | `npm run dev` | 启动 Astro 开发服务器 |
 | `npm run build` | 构建静态站点到 `dist/` |
 | `npm run preview` | 本地预览生产构建 |
-| `npm test` | 运行 Vitest 测试（99 个用例） |
+| `npm test` | 运行 Vitest 测试（205 个用例） |
 | `npm run typecheck` | 对 TypeScript 核心与测试做类型检查（`tsc --noEmit`） |
 
 ## 测试
 
 - `tests/rules.test.ts` —— 规则用例、措辞断言、不变量（`validateFindings`）、确定性、中文文案、设备探测的各个分支，以及 TURN 中继转发实测的结论分支。
-- `tests/report.test.ts` —— 脱敏、报告构建、分享参数往返（含中继转发结果）、旧 `v=1` / `v=2` 链接兼容、体积预算、损坏/篡改负载、语言字段处理、报告 JSON 校验。
-- `tests/compare.test.ts` —— 检查对齐、状态/证据差异、元信息差异、JSON 与分享链接导入、导入失败原因。
+- `tests/turn-url.test.ts` —— 地址归一化与格式化：STUN / TURN 的接受与拒绝表、IPv6、端口边界、内联凭据、幂等性、非法片段保持原样，以及自动格式化开关。
+- `tests/report.test.ts` —— 脱敏、报告构建、分享参数往返（含中继转发结果）、旧 `v=1` / `v=2` 链接兼容、体积预算、损坏/篡改负载、语言字段处理、按查看者语言重算、对比链接、报告 JSON 校验。
+- `tests/compare.test.ts` —— 检查对齐、状态/证据差异、元信息差异、JSON 与分享链接导入、按查看者语言解码的对端链接、导入失败原因。
+- `tests/compare-export.test.ts` —— 对比 JSON 导出结构、互换方向、Markdown 摘要表格与证据行、标签本地化与转义。
 - `tests/collect.test.ts` —— 候选解析、传输方式分类、ICE 服务器分组、中继转发测试编排、IP/URL/文本打码。
 
 ```bash
@@ -128,11 +131,11 @@ webrtc-diag/
 │  ├─ i18n/                       # 中英文界面与落地页文案
 │  ├─ styles/global.css
 │  └─ lib/                        # 与框架无关的 TypeScript 核心
-│     ├─ collect/                 # 浏览器 API 封装与纯函数辅助
-│     ├─ compare/                 # 报告导入与双报告对比
+│     ├─ collect/                 # 浏览器 API 封装与纯函数辅助（含地址格式化）
+│     ├─ compare/                 # 报告导入、双报告对比与导出
 │     ├─ normalize/types.ts       # RunDocument、Finding、ReportDocument
 │     ├─ rules/                   # 规则表、引擎、不变量、双语文案
-│     └─ report/                  # 脱敏、构建、分享参数编码
+│     └─ report/                  # 脱敏、构建、分享参数编码（含对比链接）
 ├─ tests/                         # Vitest 测试与夹具
 └─ public/                        # favicon、.nojekyll
 ```

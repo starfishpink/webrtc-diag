@@ -1,12 +1,20 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import ReportCompare from './ReportCompare.vue';
 import ReportView from './ReportView.vue';
 import { uiStrings } from '../i18n/ui';
 import { runDiagnostics, type ProgressEvent, type Stage } from '../lib/collect';
-import type { Locale, ReportDocument, TurnInput } from '../lib/normalize/types';
+import {
+  applyAutoFormat,
+  formatStunInput,
+  formatTurnRow,
+  parseStunInput,
+  parseTurnRow,
+  type TurnRowInput,
+} from '../lib/collect/turn-url';
+import type { Locale, ReportDocument, RunDocument, TurnInput } from '../lib/normalize/types';
 import { buildReportFromRun } from '../lib/report/build';
-import { encodeShareWithinBudget } from '../lib/report/share';
+import { decodeShare, encodeShareWithinBudget, peerHashOf, SHARE_BUDGET_CHARS } from '../lib/report/share';
 import { withBase } from '../lib/url';
 
 type StageStatus = 'pending' | 'running' | 'done' | 'skipped';
@@ -17,17 +25,34 @@ interface StageRow {
   status: StageStatus;
 }
 
+interface SetupCounts {
+  stun: number;
+  turn: number;
+  loopback: boolean;
+  devices: boolean;
+}
+
 const STAGE_ORDER: RunStage[] = ['env', 'ice', 'nat', 'turn', 'turnRelay', 'capabilities', 'loopback', 'media'];
 
 const DEFAULT_STUN = 'stun:stun.l.google.com:19302\nstun:stun.cloudflare.com:3478';
+/** Only non-sensitive settings are remembered; TURN rows (and credentials) are never stored. */
+const PREFS_KEY = 'webrtc-diag:prefs:v1';
+/**
+ * The last run's share payload (`v=3&d=…`, already masked) is kept for the
+ * current tab only, so the report survives a refresh or a language switch
+ * (which is a navigation) without persisting credentials or raw addresses.
+ */
+const SNAPSHOT_KEY = 'webrtc-diag:last-run:v1';
+const SHARE_HASH_PATTERN = /^v=\d+&d=/;
 
 const props = defineProps<{ locale: Locale }>();
 const t = computed(() => uiStrings(props.locale).test);
 
 const stunText = ref(DEFAULT_STUN);
-const turnRows = reactive<Array<{ urls: string; username: string; credential: string }>>([]);
+const turnRows = reactive<TurnRowInput[]>([]);
 const checkLoopback = ref(true);
 const checkDevices = ref(false);
+const autoFormat = ref(true);
 
 const running = ref(false);
 const cancelled = ref(false);
@@ -37,6 +62,15 @@ const shareUrl = ref<string | null>(null);
 const shareNote = ref('');
 const progress = ref<StageRow[]>(STAGE_ORDER.map((stage) => ({ stage, status: 'pending' })));
 const configOpen = ref(true);
+
+/** Raw run of the last run in this page view, kept in memory only. */
+const lastRun = ref<RunDocument | null>(null);
+/** Share payload of the report currently shown (from this run or restored). */
+const currentHash = ref<string | null>(null);
+/** Setup summary of a restored report, since the form cannot hold TURN credentials. */
+const restoredCounts = ref<SetupCounts | null>(null);
+/** Peer report carried by an opened compare link. */
+const restoredPeer = ref<ReportDocument | null>(null);
 
 let controller: AbortController | null = null;
 
@@ -55,34 +89,219 @@ const currentLabel = computed(() => {
   return cancelled.value ? t.value.cancelledLabel : t.value.runDiagnostic;
 });
 
-const setupSummary = computed(() =>
-  t.value.setupSummary({
-    stun: parseStun().length,
+const setupSummary = computed(() => {
+  if (restoredCounts.value) return t.value.setupSummary(restoredCounts.value);
+  return t.value.setupSummary({
+    stun: parsedStun.value.urls.length,
     turn: parseTurn().length,
     loopback: checkLoopback.value,
     devices: checkDevices.value,
-  }),
-);
+  });
+});
 
-function parseStun(): string[] {
-  return stunText.value
-    .split(/[\s,]+/)
-    .map((value) => value.trim())
-    .filter(Boolean);
+const restoredPeerHash = computed(() => {
+  const hash = currentHash.value;
+  if (!hash) return undefined;
+  return peerHashOf(hash) ?? undefined;
+});
+
+const parsedStun = computed(() => parseStunInput(stunText.value));
+const stunInvalid = computed(() => parsedStun.value.invalid);
+const turnParsedRows = computed(() => turnRows.map((row) => parseTurnRow(row)));
+const turnInvalidCount = computed(() => turnParsedRows.value.filter((row) => row.invalid).length);
+const hasInvalidInput = computed(() => stunInvalid.value.length > 0 || turnInvalidCount.value > 0);
+
+function isTurnRowInvalid(index: number): boolean {
+  return turnParsedRows.value[index]?.invalid ?? false;
 }
 
 function parseTurn(): TurnInput[] {
-  return turnRows
-    .map((row) => ({
-      urls: row.urls
-        .split(/[\s,]+/)
-        .map((value) => value.trim())
-        .filter(Boolean),
-      username: row.username.trim() || undefined,
-      credential: row.credential.trim() || undefined,
-    }))
-    .filter((entry) => entry.urls.length > 0);
+  return turnParsedRows.value.flatMap((parsed) => parsed.entries);
 }
+
+/** Rewrites the STUN field on blur into its canonical form when auto-format is on. */
+function formatStunField(): void {
+  if (running.value || !autoFormat.value) return;
+  stunText.value = formatStunInput(stunText.value);
+}
+
+/** Rewrites one TURN row on blur: adds the scheme and splits inline `user:pass@`. */
+function formatTurnField(row: TurnRowInput): void {
+  if (running.value || !autoFormat.value) return;
+  const formatted = formatTurnRow(row);
+  row.urls = formatted.urls;
+  row.username = formatted.username;
+  row.credential = formatted.credential;
+}
+
+/** Formats every field at once, e.g. when the toggle is switched back on. */
+function formatAll(): void {
+  if (running.value || !autoFormat.value) return;
+  const next = applyAutoFormat(
+    { stunText: stunText.value, turnRows: turnRows.map((row) => ({ ...row })) },
+    true,
+  );
+  stunText.value = next.stunText;
+  next.turnRows.forEach((row, index) => {
+    const target = turnRows[index];
+    if (!target) return;
+    target.urls = row.urls;
+    target.username = row.username;
+    target.credential = row.credential;
+  });
+}
+
+function loadPrefs(): void {
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof data.stun === 'string' && data.stun.trim()) stunText.value = data.stun;
+    if (typeof data.loopback === 'boolean') checkLoopback.value = data.loopback;
+    if (typeof data.devices === 'boolean') checkDevices.value = data.devices;
+    if (typeof data.autoFormat === 'boolean') autoFormat.value = data.autoFormat;
+  } catch {
+    // Storage may be unavailable (private mode, blocked cookies); defaults stay.
+  }
+}
+
+function savePrefs(): void {
+  try {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({
+        stun: stunText.value,
+        loopback: checkLoopback.value,
+        devices: checkDevices.value,
+        autoFormat: autoFormat.value,
+      }),
+    );
+  } catch {
+    // Ignore quota / availability errors: remembering settings is best-effort.
+  }
+}
+
+function sharePath(): string {
+  return withBase(props.locale === 'zh' ? '/zh/report' : '/report');
+}
+
+function shareUrlOf(hash: string): string {
+  return `${window.location.origin}${sharePath()}#${hash}`;
+}
+
+function shareNoteOf(hash: string): string {
+  return hash.length > SHARE_BUDGET_CHARS ? t.value.shareLongNote(hash.length) : '';
+}
+
+/** Puts the share payload in the address bar so a language switch carries it along. */
+function replaceLocationHash(hash: string | null): void {
+  try {
+    const base = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, '', hash ? `${base}#${hash}` : base);
+  } catch {
+    // History may be unavailable in sandboxed documents; persistence is best-effort.
+  }
+}
+
+function clearShareHashFromUrl(): void {
+  if (SHARE_HASH_PATTERN.test(window.location.hash.replace(/^#/, ''))) replaceLocationHash(null);
+}
+
+function readSnapshot(): string | null {
+  try {
+    const value = window.sessionStorage.getItem(SNAPSHOT_KEY);
+    return value && SHARE_HASH_PATTERN.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSnapshot(hash: string): void {
+  try {
+    window.sessionStorage.setItem(SNAPSHOT_KEY, hash);
+  } catch {
+    // Storage may be unavailable; the report is still shown and shareable.
+  }
+}
+
+function clearSnapshot(): void {
+  try {
+    window.sessionStorage.removeItem(SNAPSHOT_KEY);
+  } catch {
+    // Ignore availability errors.
+  }
+}
+
+function summarizeReport(doc: ReportDocument): SetupCounts {
+  const has = (id: string) => doc.checks.some((check) => check.id === id);
+  return {
+    stun: doc.inputs.stun.length,
+    turn: doc.inputs.turn.length,
+    loopback: !has('loopback.not-run'),
+    devices: !has('media.not-run'),
+  };
+}
+
+/** Rebuilds a report from a share payload in the page language. */
+function restoreFromHash(rawHash: string): boolean {
+  const decoded = decodeShare(`#${rawHash}`, props.locale);
+  if (!decoded.ok) return false;
+  report.value = decoded.report;
+  currentHash.value = rawHash;
+  shareUrl.value = shareUrlOf(rawHash);
+  shareNote.value = shareNoteOf(rawHash);
+  restoredCounts.value = summarizeReport(decoded.report);
+  restoredPeer.value = decoded.peer ?? null;
+  configOpen.value = false;
+  return true;
+}
+
+function restoreInitialState(): void {
+  const raw = window.location.hash.replace(/^#/, '');
+  if (SHARE_HASH_PATTERN.test(raw)) {
+    restoreFromHash(raw);
+    return;
+  }
+  const snapshot = readSnapshot();
+  if (snapshot && restoreFromHash(snapshot)) replaceLocationHash(snapshot);
+}
+
+/** Recomputes the shown report in a new language, keeping every observation. */
+function rebuildForLocale(locale: Locale): void {
+  if (lastRun.value) {
+    const run: RunDocument = { ...lastRun.value, locale };
+    lastRun.value = run;
+    const built = buildReportFromRun(run, report.value?.generatedAt);
+    report.value = built;
+    const encoding = encodeShareWithinBudget(run, built.generatedAt);
+    currentHash.value = encoding.hash;
+    shareUrl.value = shareUrlOf(encoding.hash);
+    shareNote.value = encoding.withinBudget ? '' : t.value.shareLongNote(encoding.length);
+    writeSnapshot(encoding.hash);
+    replaceLocationHash(encoding.hash);
+    return;
+  }
+  const hash = currentHash.value;
+  if (!hash) return;
+  const decoded = decodeShare(`#${hash}`, locale);
+  if (!decoded.ok) return;
+  report.value = decoded.report;
+  shareUrl.value = shareUrlOf(hash);
+  shareNote.value = shareNoteOf(hash);
+  restoredCounts.value = summarizeReport(decoded.report);
+  restoredPeer.value = decoded.peer ?? null;
+}
+
+if (typeof window !== 'undefined') {
+  loadPrefs();
+  restoreInitialState();
+}
+
+watch([stunText, checkLoopback, checkDevices, autoFormat], savePrefs);
+watch(autoFormat, (enabled) => {
+  if (enabled) formatAll();
+});
+watch(() => props.locale, rebuildForLocale);
 
 function addTurnRow(): void {
   turnRows.push({ urls: '', username: '', credential: '' });
@@ -101,11 +320,17 @@ function onProgress(event: ProgressEvent): void {
 }
 
 async function run(): Promise<void> {
-  if (running.value) return;
+  if (running.value || hasInvalidInput.value) return;
 
   report.value = null;
   shareUrl.value = null;
   shareNote.value = '';
+  lastRun.value = null;
+  currentHash.value = null;
+  restoredCounts.value = null;
+  restoredPeer.value = null;
+  clearSnapshot();
+  clearShareHashFromUrl();
   errorMessage.value = null;
   cancelled.value = false;
   progress.value = STAGE_ORDER.map((stage) => ({ stage, status: 'pending' as StageStatus }));
@@ -114,7 +339,7 @@ async function run(): Promise<void> {
 
   try {
     const runDocument = await runDiagnostics({
-      stun: parseStun(),
+      stun: parsedStun.value.urls,
       turn: parseTurn(),
       loopback: checkLoopback.value,
       devices: checkDevices.value,
@@ -124,6 +349,7 @@ async function run(): Promise<void> {
     });
 
     const built = buildReportFromRun(runDocument);
+    lastRun.value = runDocument;
     report.value = built;
     cancelled.value = runDocument.aborted;
     configOpen.value = false;
@@ -131,8 +357,10 @@ async function run(): Promise<void> {
     // The link carries the collected parameters, not the report: the share
     // page recomputes the findings from them.
     const encoding = encodeShareWithinBudget(runDocument, built.generatedAt);
-    const reportPath = props.locale === 'zh' ? '/zh/report' : '/report';
-    shareUrl.value = `${window.location.origin}${withBase(reportPath)}#${encoding.hash}`;
+    currentHash.value = encoding.hash;
+    shareUrl.value = shareUrlOf(encoding.hash);
+    writeSnapshot(encoding.hash);
+    replaceLocationHash(encoding.hash);
     if (!encoding.withinBudget) {
       shareNote.value = t.value.shareLongNote(encoding.length);
     }
@@ -147,6 +375,20 @@ async function run(): Promise<void> {
     running.value = false;
     controller = null;
   }
+}
+
+/** Fallback offered next to the "link is too long" notice. */
+function downloadReportJson(): void {
+  if (!report.value) return;
+  const blob = new Blob([JSON.stringify(report.value, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `webrtc-diag-report-${report.value.generatedAt.replace(/[:.]/g, '-')}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function cancel(): void {
@@ -167,7 +409,7 @@ onBeforeUnmount(() => controller?.abort());
         <button class="btn btn-ghost btn-small" type="button" :disabled="running" @click="configOpen = true">
           {{ t.editSetup }}
         </button>
-        <button class="btn btn-primary btn-small" type="button" :disabled="running" @click="run">
+        <button class="btn btn-primary btn-small" type="button" :disabled="running || hasInvalidInput" @click="run">
           {{ running ? t.running : t.runAgain }}
         </button>
         <button v-if="running" class="btn btn-ghost btn-small" type="button" @click="cancel">{{ t.cancel }}</button>
@@ -186,7 +428,13 @@ onBeforeUnmount(() => controller?.abort());
           autocomplete="off"
           :placeholder="t.stunPlaceholder"
           :disabled="running"
+          :aria-invalid="stunInvalid.length > 0"
+          aria-describedby="stun-invalid"
+          @blur="formatStunField"
         ></textarea>
+        <p v-if="stunInvalid.length" id="stun-invalid" class="field-error" role="alert">
+          {{ t.stunInvalidNote(stunInvalid.join(', ')) }}
+        </p>
       </div>
 
       <div class="field">
@@ -198,12 +446,16 @@ onBeforeUnmount(() => controller?.abort());
           <input
             v-model="row.urls"
             class="mono turn-url"
+            :class="{ invalid: isTurnRowInvalid(index) }"
             type="text"
             spellcheck="false"
             autocomplete="off"
             :placeholder="t.turnUriPlaceholder"
             :aria-label="t.turnUriAria"
+            :aria-invalid="isTurnRowInvalid(index)"
+            aria-describedby="turn-invalid"
             :disabled="running"
+            @blur="formatTurnField(row)"
           />
           <input
             v-model="row.username"
@@ -235,11 +487,23 @@ onBeforeUnmount(() => controller?.abort());
             </svg>
           </button>
         </div>
+        <p v-if="turnInvalidCount" id="turn-invalid" class="field-error" role="alert">
+          {{ t.turnInvalidNote }}
+        </p>
         <button class="btn btn-ghost btn-small add-turn" type="button" :disabled="running" @click="addTurnRow">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           {{ t.addTurn }}
         </button>
       </div>
+
+      <label class="format-toggle" :class="{ on: autoFormat }">
+        <input v-model="autoFormat" class="sr-only" type="checkbox" :disabled="running" />
+        <span class="switch" aria-hidden="true"></span>
+        <span class="format-text">
+          <strong>{{ t.autoFormatLabel }}</strong>
+          <small>{{ t.autoFormatCaption }}</small>
+        </span>
+      </label>
 
       <div class="toggles">
         <label class="toggle-card" :class="{ on: checkLoopback }">
@@ -275,7 +539,7 @@ onBeforeUnmount(() => controller?.abort());
       </div>
 
       <div class="actions">
-        <button class="btn btn-primary btn-lg" type="submit" :disabled="running">
+        <button class="btn btn-primary btn-lg" type="submit" :disabled="running || hasInvalidInput">
           {{ running ? t.running : report ? t.runAgain : t.runDiagnostic }}
         </button>
         <button v-if="running" class="btn btn-ghost" type="button" @click="cancel">{{ t.cancel }}</button>
@@ -329,9 +593,20 @@ onBeforeUnmount(() => controller?.abort());
 
     <div id="report-anchor" class="report-wrap">
       <template v-if="report">
-        <p v-if="shareNote" class="notice no-print">{{ shareNote }}</p>
+        <div v-if="shareNote" class="notice no-print share-note" role="status">
+          <span>{{ shareNote }}</span>
+          <button class="btn btn-ghost btn-small" type="button" @click="downloadReportJson">
+            {{ t.downloadJson }}
+          </button>
+        </div>
         <ReportView :report="report" :share-url="shareUrl" :locale="props.locale" />
-        <ReportCompare :base-report="report" :locale="props.locale" />
+        <ReportCompare
+          :base-report="report"
+          :locale="props.locale"
+          :share-url="shareUrl ?? undefined"
+          :initial-peer="restoredPeer ?? undefined"
+          :initial-peer-hash="restoredPeerHash"
+        />
       </template>
     </div>
   </div>
@@ -424,6 +699,61 @@ onBeforeUnmount(() => controller?.abort());
   background: var(--surface-2);
   border-radius: 999px;
   padding: 1px 8px;
+}
+
+.field-error {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fail);
+  overflow-wrap: anywhere;
+}
+
+.format-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  justify-self: start;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.format-toggle:has(input:focus-visible) .switch {
+  box-shadow: var(--ring);
+}
+
+.format-toggle:has(input:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.format-toggle.on .switch {
+  background: var(--accent);
+}
+
+.format-toggle.on .switch::after {
+  transform: translateX(14px);
+}
+
+.format-text {
+  display: grid;
+  gap: 1px;
+}
+
+.format-text strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.format-text small {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.turn-row input.invalid {
+  border-color: var(--fail);
+  background: color-mix(in srgb, var(--fail) 6%, var(--surface-2));
 }
 
 .mono {
@@ -814,6 +1144,19 @@ textarea:disabled {
   background: var(--fail-bg);
   color: var(--fail);
   border-color: color-mix(in srgb, var(--fail) 30%, transparent);
+}
+
+.share-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.share-note .btn {
+  color: inherit;
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
 }
 
 .report-wrap {

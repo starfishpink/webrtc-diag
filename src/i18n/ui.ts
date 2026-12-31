@@ -41,6 +41,10 @@ export interface UiStrings {
     loopbackCaption: string;
     devicesLabel: string;
     devicesCaption: string;
+    autoFormatLabel: string;
+    autoFormatCaption: string;
+    stunInvalidNote: (items: string) => string;
+    turnInvalidNote: string;
     running: string;
     runAgain: string;
     runDiagnostic: string;
@@ -55,6 +59,7 @@ export interface UiStrings {
     errorPrefix: string;
     cancelledNotice: string;
     shareLongNote: (length: number) => string;
+    downloadJson: string;
   };
   report: {
     aria: string;
@@ -139,6 +144,15 @@ export interface UiStrings {
     filterAll: string;
     filterDiff: string;
     evidenceChanges: string;
+    swapSides: string;
+    copyCompareLink: string;
+    copiedLink: string;
+    downloadJson: string;
+    copyMarkdown: string;
+    copiedMarkdown: string;
+    copyFailed: string;
+    checkColumn: string;
+    changeColumn: string;
   };
 }
 
@@ -186,6 +200,10 @@ const en: UiStrings = {
     loopbackCaption: 'In-page DataChannel RTT & throughput',
     devicesLabel: 'Device check',
     devicesCaption: 'Camera & microphone · asks permission',
+    autoFormatLabel: 'Auto-format addresses',
+    autoFormatCaption: 'Tidy STUN / TURN entries when you leave a field',
+    stunInvalidNote: (items) => `Not a valid STUN address: ${items}. Use host, host:port or stun:host:port.`,
+    turnInvalidNote: 'A TURN address is not valid. Use host:port, turn:host:port or turns:host:port.',
     running: 'Running…',
     runAgain: 'Run again',
     runDiagnostic: 'Run diagnostic',
@@ -202,6 +220,7 @@ const en: UiStrings = {
     cancelledNotice: 'Cancelled early. Unfinished checks are marked skipped; run again for a complete report.',
     shareLongNote: (length) =>
       `This share link is unusually long (${length} characters) and may be truncated by chat apps. Use "Download JSON" to keep the full report.`,
+    downloadJson: 'Download JSON',
   },
   report: {
     aria: 'Diagnostic report',
@@ -319,6 +338,15 @@ const en: UiStrings = {
     filterAll: 'All',
     filterDiff: 'Differences',
     evidenceChanges: 'Evidence',
+    swapSides: 'Swap sides',
+    copyCompareLink: 'Copy compare link',
+    copiedLink: 'Link copied',
+    downloadJson: 'JSON',
+    copyMarkdown: 'Copy summary',
+    copiedMarkdown: 'Summary copied',
+    copyFailed: 'Copy failed',
+    checkColumn: 'Check',
+    changeColumn: 'Change',
   },
 };
 
@@ -366,6 +394,10 @@ const zh: UiStrings = {
     loopbackCaption: '页内 DataChannel 往返与吞吐',
     devicesLabel: '设备检查',
     devicesCaption: '摄像头与麦克风 · 会请求权限',
+    autoFormatLabel: '自动格式化地址',
+    autoFormatCaption: '离开输入框时整理 STUN / TURN 写法',
+    stunInvalidNote: (items) => `无法识别的 STUN 地址：${items}。请使用 host、host:port 或 stun:host:port。`,
+    turnInvalidNote: '有无法识别的 TURN 地址，请使用 host:port、turn:host:port 或 turns:host:port。',
     running: '运行中…',
     runAgain: '重新运行',
     runDiagnostic: '运行诊断',
@@ -381,6 +413,7 @@ const zh: UiStrings = {
     errorPrefix: '运行失败：',
     cancelledNotice: '已取消。未完成的检查标记为跳过，重新运行可获得完整报告。',
     shareLongNote: (length) => `分享链接较长（${length} 字符），可能被聊天软件截断；可用“JSON”保存完整报告。`,
+    downloadJson: '下载 JSON',
   },
   report: {
     aria: '诊断报告',
@@ -498,6 +531,15 @@ const zh: UiStrings = {
     filterAll: '全部',
     filterDiff: '仅差异',
     evidenceChanges: '证据差异',
+    swapSides: '互换方向',
+    copyCompareLink: '复制对比链接',
+    copiedLink: '链接已复制',
+    downloadJson: 'JSON',
+    copyMarkdown: '复制摘要',
+    copiedMarkdown: '摘要已复制',
+    copyFailed: '复制失败',
+    checkColumn: '检查',
+    changeColumn: '变化',
   },
 };
 

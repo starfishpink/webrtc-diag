@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import LZString from 'lz-string';
 import { compareKey, compareReports } from '../src/lib/compare/compare';
-import { parsePeerReport } from '../src/lib/compare/import';
+import { parsePeerReport, shareHashOf } from '../src/lib/compare/import';
+import { compareShareHash } from '../src/lib/report/share';
 import type { Finding, ReportDocument } from '../src/lib/normalize/types';
 import { buildReportFromRun } from '../src/lib/report/build';
 import { encodeShare, SHARE_VERSION } from '../src/lib/report/share';
@@ -230,5 +231,49 @@ describe('parsePeerReport', () => {
     expect(hash.startsWith(`v=${SHARE_VERSION}&d=`)).toBe(true);
     const newer = hash.replace(`v=${SHARE_VERSION}`, `v=${SHARE_VERSION + 1}`);
     expect(parsePeerReport(`#${newer}`)).toEqual({ ok: false, reason: 'unsupported-link-version' });
+  });
+});
+
+describe('peer links in the viewer language', () => {
+  it('recomputes an imported share link in the viewer language', () => {
+    const run = makeRun();
+    const hash = encodeShare(run, FIXED_TIME);
+    const zh = parsePeerReport(`https://starfishpink.github.io/webrtc-diag/report#${hash}`, 'zh');
+    expect(zh.ok).toBe(true);
+    if (!zh.ok) return;
+    expect(zh.source).toBe('link');
+    expect(zh.report.locale).toBe('zh');
+    expect(zh.report).toEqual(buildReportFromRun({ ...run, locale: 'zh' }, FIXED_TIME));
+    expect(parsePeerReport(`#${hash}`)).toEqual({ ok: true, report: buildReportFromRun(run, FIXED_TIME), source: 'link' });
+  });
+
+  it('keeps the language of a JSON export even when a viewer locale is given', () => {
+    const report = { ...buildReportFromRun(makeRun(), FIXED_TIME), locale: 'zh' as const };
+    const result = parsePeerReport(JSON.stringify(report), 'en');
+    expect(result).toEqual({ ok: true, report, source: 'json' });
+  });
+
+  it('accepts a compare link as a peer and imports its base report', () => {
+    const baseRun = makeRun();
+    const peerRun = { ...makeRun(), locale: 'zh' as const };
+    const baseHash = encodeShare(baseRun, FIXED_TIME);
+    const peerHash = encodeShare(peerRun, FIXED_TIME);
+    const link = `#${compareShareHash(baseHash, peerHash)}`;
+    expect(parsePeerReport(link)).toEqual({
+      ok: true,
+      report: buildReportFromRun(baseRun, FIXED_TIME),
+      source: 'link',
+    });
+  });
+
+  it('extracts the base share hash from links and rejects JSON or plain text', () => {
+    const hash = encodeShare(makeRun(), FIXED_TIME);
+    expect(shareHashOf(`https://starfishpink.github.io/webrtc-diag/report#${hash}`)).toBe(hash);
+    expect(shareHashOf(`#${hash}`)).toBe(hash);
+    expect(shareHashOf(hash)).toBe(hash);
+    expect(shareHashOf(`https://x/report#${compareShareHash(hash, hash)}`)).toBe(hash);
+    expect(shareHashOf('{"schemaVersion":1}')).toBeNull();
+    expect(shareHashOf('just some text')).toBeNull();
+    expect(shareHashOf('')).toBeNull();
   });
 });

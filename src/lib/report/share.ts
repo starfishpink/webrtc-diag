@@ -35,8 +35,11 @@ export const SHARE_BUDGET_CHARS = 1000;
 export type ShareDecodeFailureReason = 'empty' | 'unsupported-version' | 'damaged';
 
 export type DecodeResult =
-  | { ok: true; report: ReportDocument }
+  | { ok: true; report: ReportDocument; /** Second report carried by a compare link, if any. */ peer?: ReportDocument }
   | { ok: false; reason: ShareDecodeFailureReason };
+
+/** Separator that appends a peer's share payload to a base share payload. */
+const PEER_SEPARATOR = '&peer=';
 
 export interface ShareEncoding {
   /** Fragment without the leading `#`, e.g. `v=2&d=BYUw…`. */
@@ -391,8 +394,51 @@ export function encodeShareWithinBudget(
   return { hash, length: hash.length, withinBudget: hash.length <= budget };
 }
 
-export function decodeShare(fragment: string): DecodeResult {
+/** Share payload (`v=…&d=…`, with or without `#`) of the peer in a compare link. */
+export function peerHashOf(fragment: string): string | null {
+  const raw = fragment.replace(/^#/, '');
+  const at = raw.indexOf(PEER_SEPARATOR);
+  return at >= 0 ? raw.slice(at + PEER_SEPARATOR.length) : null;
+}
+
+/** Share payload of the base report: a compare link with the `&peer=` part removed. */
+export function stripPeerHash(fragment: string): string {
+  const raw = fragment.replace(/^#/, '');
+  const at = raw.indexOf(PEER_SEPARATOR);
+  return at >= 0 ? raw.slice(0, at) : raw;
+}
+
+/** Builds the fragment of a compare link: base payload followed by the peer payload. */
+export function compareShareHash(baseHash: string, peerHash: string): string {
+  return `${stripPeerHash(baseHash)}${PEER_SEPARATOR}${peerHash.replace(/^#/, '')}`;
+}
+
+/**
+ * Decodes a share link. Parameter links (v=2, v=3) are recomputed from their
+ * parameters, so passing `viewerLocale` produces the same findings in the
+ * reader's language instead of the sender's. Legacy v=1 links already store
+ * finished finding text and are returned as stored.
+ *
+ * A compare link (`#v=3&d=…&peer=v=3&d=…`) decodes its base report and, when
+ * the peer payload is a valid share link, attaches it as `peer`.
+ */
+export function decodeShare(fragment: string, viewerLocale?: Locale): DecodeResult {
   const raw = fragment.startsWith('#') ? fragment.slice(1) : fragment;
+  if (!raw) return { ok: false, reason: 'empty' };
+
+  const peerAt = raw.indexOf(PEER_SEPARATOR);
+  if (peerAt < 0) return decodeSingle(raw, viewerLocale);
+
+  const base = decodeSingle(raw.slice(0, peerAt), viewerLocale);
+  if (!base.ok) return base;
+  const peerRaw = raw.slice(peerAt + PEER_SEPARATOR.length);
+  // Only one peer level: nested compare links are ignored, not recursed into.
+  if (!/^v=\d+&d=[A-Za-z0-9+\-$]+$/.test(peerRaw)) return base;
+  const peer = decodeSingle(peerRaw, viewerLocale);
+  return peer.ok ? { ...base, peer: peer.report } : base;
+}
+
+function decodeSingle(raw: string, viewerLocale?: Locale): DecodeResult {
   if (!raw) return { ok: false, reason: 'empty' };
 
   // The lz-string URI-safe alphabet contains "+", which URLSearchParams would
@@ -434,11 +480,15 @@ export function decodeShare(fragment: string): DecodeResult {
     if (!isValidSharedParams(parsed, 9)) return { ok: false, reason: 'damaged' };
     const params = (parsed as unknown[]).slice();
     params[7] = (params[7] as unknown[]).map((probe) => [...(probe as unknown[]), null]);
+    if (viewerLocale) params[1] = viewerLocale;
     return { ok: true, report: rebuildReport(params as SharedParams) };
   }
 
   if (!isSharedParams(parsed)) return { ok: false, reason: 'damaged' };
-  return { ok: true, report: rebuildReport(parsed) };
+  if (!viewerLocale) return { ok: true, report: rebuildReport(parsed) };
+  const params: SharedParams = [...parsed] as SharedParams;
+  params[1] = viewerLocale;
+  return { ok: true, report: rebuildReport(params) };
 }
 
 /* ------------------------------------------------------------------ */

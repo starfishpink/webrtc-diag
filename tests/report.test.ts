@@ -3,13 +3,16 @@ import LZString from 'lz-string';
 import type { Finding } from '../src/lib/normalize/types';
 import { buildReport, buildReportFromRun, TOOL_NAME } from '../src/lib/report/build';
 import {
+  compareShareHash,
   decodeShare,
   encodeShare,
   encodeShareWithinBudget,
   isReportDocument,
   isSharedParams,
+  peerHashOf,
   SHARE_BUDGET_CHARS,
   SHARE_VERSION,
+  stripPeerHash,
   toSharedParams,
 } from '../src/lib/report/share';
 import { makeProbe, makeRelay, makeRun } from './helpers';
@@ -354,5 +357,109 @@ describe('localised shared runs', () => {
     const report = buildReportFromRun(makeRun(), FIXED_TIME);
     const { locale: _omitted, ...legacy } = report;
     expect(decodeShare(legacyLink(legacy))).toEqual({ ok: true, report });
+  });
+});
+
+describe('viewer language for shared runs', () => {
+  it('recomputes a v=3 link in the viewer language while keeping every observation', () => {
+    const run = realisticRun();
+    const hash = encodeShare(run, FIXED_TIME);
+    const english = decodeShare(`#${hash}`, 'en');
+    const chinese = decodeShare(`#${hash}`, 'zh');
+    expect(english.ok && chinese.ok).toBe(true);
+    if (!english.ok || !chinese.ok) return;
+
+    expect(english.report.locale).toBe('en');
+    expect(chinese.report.locale).toBe('zh');
+    expect(chinese.report).toEqual(buildReportFromRun({ ...run, locale: 'zh' }, FIXED_TIME));
+    expect(chinese.report.checks.map((check) => check.id)).toEqual(english.report.checks.map((check) => check.id));
+    expect(chinese.report.checks.map((check) => check.status)).toEqual(
+      english.report.checks.map((check) => check.status),
+    );
+    expect(chinese.report.checks.map((check) => check.evidence)).toEqual(
+      english.report.checks.map((check) => check.evidence),
+    );
+    expect(chinese.report.checks.every((check) => /[\u4e00-\u9fff]/.test(check.title))).toBe(true);
+    expect(chinese.report.summary).toEqual(english.report.summary);
+    expect(chinese.report.generatedAt).toBe(FIXED_TIME);
+    expect(chinese.report.inputs).toEqual(english.report.inputs);
+  });
+
+  it('keeps the sender language when no viewer locale is passed', () => {
+    const run = { ...realisticRun(), locale: 'zh' as const };
+    const hash = encodeShare(run, FIXED_TIME);
+    expect(decodeShare(`#${hash}`)).toEqual({ ok: true, report: buildReportFromRun(run, FIXED_TIME) });
+    const english = decodeShare(`#${hash}`, 'en');
+    expect(english.ok && english.report.locale === 'en').toBe(true);
+  });
+
+  it('recomputes v=2 links in the viewer language as well', () => {
+    const run = realisticRun();
+    const v3 = toSharedParams(run, FIXED_TIME);
+    const v2 = v3.map((slot, index) =>
+      index === 7 ? (slot as unknown[]).map((probe) => [...(probe as unknown[])].slice(0, 9)) : slot,
+    );
+    const legacyRun = { ...run, turn: run.turn.map((probe) => ({ ...probe, relay: null })) };
+    const decoded = decodeShare(`#v=2&d=${compress(v2)}`, 'zh');
+    expect(decoded).toEqual({ ok: true, report: buildReportFromRun({ ...legacyRun, locale: 'zh' }, FIXED_TIME) });
+  });
+
+  it('leaves legacy v=1 reports as stored, since they only contain finished text', () => {
+    const report = buildReportFromRun(makeRun(), FIXED_TIME);
+    expect(decodeShare(legacyLink(report), 'zh')).toEqual({ ok: true, report });
+  });
+});
+
+describe('compare links (base payload + peer payload)', () => {
+  const peerTime = '2026-12-31T12:05:00.000Z';
+
+  it('builds and takes apart a compare payload', () => {
+    expect(compareShareHash('#v=3&d=aaa', 'v=3&d=bbb')).toBe('v=3&d=aaa&peer=v=3&d=bbb');
+    expect(compareShareHash('v=3&d=aaa&peer=v=3&d=old', '#v=3&d=bbb')).toBe('v=3&d=aaa&peer=v=3&d=bbb');
+    expect(peerHashOf('#v=3&d=aaa&peer=v=3&d=bbb')).toBe('v=3&d=bbb');
+    expect(peerHashOf('#v=3&d=aaa')).toBeNull();
+    expect(stripPeerHash('#v=3&d=aaa&peer=v=3&d=bbb')).toBe('v=3&d=aaa');
+    expect(stripPeerHash('v=3&d=aaa')).toBe('v=3&d=aaa');
+  });
+
+  it('decodes the base report and attaches the peer report', () => {
+    const baseRun = makeRun();
+    const peerRun = makeRun({ locale: 'zh' });
+    const baseHash = encodeShare(baseRun, FIXED_TIME);
+    const peerHash = encodeShare(peerRun, peerTime);
+    const decoded = decodeShare(`#${compareShareHash(baseHash, peerHash)}`);
+    expect(decoded).toEqual({
+      ok: true,
+      report: buildReportFromRun(baseRun, FIXED_TIME),
+      peer: buildReportFromRun(peerRun, peerTime),
+    });
+  });
+
+  it('recomputes both sides in the viewer language', () => {
+    const baseRun = makeRun({ locale: 'zh' });
+    const peerRun = realisticRun();
+    const decoded = decodeShare(
+      `#${compareShareHash(encodeShare(baseRun, FIXED_TIME), encodeShare(peerRun, peerTime))}`,
+      'en',
+    );
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.report).toEqual(buildReportFromRun({ ...baseRun, locale: 'en' }, FIXED_TIME));
+    expect(decoded.peer).toEqual(buildReportFromRun({ ...peerRun, locale: 'en' }, peerTime));
+  });
+
+  it('still returns the base report when the peer payload is damaged or nested', () => {
+    const baseRun = makeRun();
+    const baseHash = encodeShare(baseRun, FIXED_TIME);
+    const base = buildReportFromRun(baseRun, FIXED_TIME);
+    for (const badPeer of ['v=3&d=@@@', 'v=99&d=xxx', 'v=3&d=abc&peer=v=3&d=def', 'nonsense', '']) {
+      expect(decodeShare(`#${baseHash}&peer=${badPeer}`)).toEqual({ ok: true, report: base });
+    }
+  });
+
+  it('returns the base failure reason when the base payload is broken', () => {
+    const peerHash = encodeShare(makeRun(), FIXED_TIME);
+    expect(decodeShare(`#v=99&d=abc&peer=${peerHash}`)).toEqual({ ok: false, reason: 'unsupported-version' });
+    expect(decodeShare(`#not-a-link&peer=${peerHash}`)).toEqual({ ok: false, reason: 'damaged' });
   });
 });

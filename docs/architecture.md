@@ -40,6 +40,7 @@ Responsible for talking to browser APIs and turning events into plain data.
 - **capabilities**: reads `RTCRtpSender.getCapabilities('video' | 'audio')`.
 - **devices** (optional): probes microphone and camera separately (`getUserMedia` + `enumerateDevices`), only after explicit user action; a missing camera is reported as "no camera" rather than as a permission error.
 - **env**: feature detection (`RTCPeerConnection` presence, secure context, browser name from `navigator.userAgentData` when available).
+- **address helpers** (`turn-url.ts`): pure parsers and formatters for the STUN textarea and TURN rows. They complete missing schemes, lowercase host names, bracket IPv6 literals, enforce ports 1–65535 and non-empty `?query` parts, split inline `user:pass@` credentials (explicit fields win), and return idempotent formatted strings that leave invalid tokens untouched so the UI can keep flagging them. `applyAutoFormat()` applies them only while the auto-format toggle is on.
 
 Collectors must be cancellation-safe: aborting a run closes every peer connection and stops every media track.
 
@@ -80,9 +81,10 @@ Builds the `ReportDocument` from findings and renders it.
 
 Framework-agnostic comparison between the current report and an imported peer report.
 
-- `import.ts`: `parsePeerReport()` accepts the JSON file from "Download JSON" or a share link / fragment, validates it, and returns a typed result with a specific failure reason (`empty`, `invalid-json`, `not-report`, `damaged-link`, `unsupported-link-version`).
+- `import.ts`: `parsePeerReport()` accepts the JSON file from "Download JSON" or a share link / fragment / compare link, validates it, and returns a typed result with a specific failure reason (`empty`, `invalid-json`, `not-report`, `damaged-link`, `unsupported-link-version`). Links are decoded with the viewer's locale, so imported peer findings use the viewer's language; JSON exports keep the language they were produced in. `shareHashOf()` extracts the base `v=…&d=…` payload of a link or compare link.
 - `compare.ts`: `compareReports()` pairs findings by `compareKey()` (TURN allocation and relay-test outcomes per transport, exact id otherwise), compares statuses by severity rank and diffs evidence values. Returns typed rows, per-tone summary counts, and environment/input metadata. Pure and deterministic.
-- Nothing is stored or uploaded; the comparison panel (`ReportCompare.vue`) renders the result in the browser and keeps the imported report in memory only. It accepts a dropped or picked JSON file, a pasted JSON body, or a share link; pasted text is parsed as soon as it arrives. Results show per-tone summary tiles that act as filters, a diff-only / all toggle, side-by-side conclusions and evidence deltas.
+- `export.ts`: `buildCompareExport()` produces a self-contained JSON snapshot (`schemaVersion: 1`, `exportedAt`, `locale`, both sides, summary counts, `differing` rows and every row with evidence); `buildCompareMarkdown()` produces a short Markdown summary: title, one metadata line per side, the summary line, a diff-only table (`Check | base | peer | Change`) and an evidence list. Both follow the currently displayed direction and are localised through passed-in labels.
+- Nothing is stored or uploaded; the comparison panel (`ReportCompare.vue`) renders the result in the browser and keeps the imported report in memory only. It accepts a dropped or picked JSON file, a pasted JSON body, or a share link; pasted text is parsed as soon as it arrives. Results show per-tone summary tiles that act as filters, a diff-only / all toggle, side-by-side conclusions and evidence deltas. The header offers swapping sides, copying the compare link, downloading the JSON export and copying the Markdown summary.
 
 ## Interface
 
@@ -90,10 +92,10 @@ Landing content is static Astro HTML; the tool, report, comparison and shared re
 
 - **Design tokens** (`src/styles/global.css`): colours, radii, shadows and the focus ring are CSS variables defined for light (`:root`) and dark (`@media (prefers-color-scheme: dark)`). Components reference tokens only; theme-specific colours do not appear outside the token blocks (print styles are the one deliberate exception).
 - **Landing** (`Landing.astro`, `i18n/landing.ts`): a split hero whose right side is a sample report card (distribution bar and status rows) showing the output rather than describing it; per-check cards with their own icons; a step pipeline; privacy cards; no prose leads per section; the FAQ uses native `<details>`.
-- **Tool** (`WebRTCTest.vue`): TURN rows are added on demand; loopback and device checks are toggle cards; with a report present the configuration collapses into a one-line parameter summary with "adjust parameters" and "rerun" actions. Progress is a bar, a `done / total` counter and a stage list rather than text.
+- **Tool** (`WebRTCTest.vue`): TURN rows are added on demand; loopback and device checks are toggle cards; the auto-format toggle (on by default) tidies STUN/TURN inputs on blur and can be turned off to keep raw text; invalid STUN entries or TURN rows are flagged inline and block the run until fixed. With a report present the configuration collapses into a one-line parameter summary with "adjust parameters" and "rerun" actions. Progress is a bar, a `done / total` counter and a stage list rather than text. Switching the page language recomputes the current report (from the last run or from the URL hash) instead of discarding it.
 - **Report** (`ReportView.vue`): distribution bar, filter pills with counts first, severity-sorted groups, one icon per finding, evidence collapsed with a count.
-- **Comparison** (`ReportCompare.vue`): a dropzone and a paste row before import; metadata cards, six tone tiles that double as filters and the diff-only toggle after import.
-- **Shared report** (`SharedReport.vue`): a share banner with a "run my own diagnostic" link above the report and comparison panel; empty, damaged and unsupported-version links render one state card with a single action.
+- **Comparison** (`ReportCompare.vue`): a dropzone and a paste row before import; metadata cards for both sides, tone tiles that double as filters, the diff-only toggle, and header actions for swap, copy compare link, JSON and Markdown summary.
+- **Shared report** (`SharedReport.vue`): a share banner with a "run my own diagnostic" link above the report and comparison panel; empty, damaged and unsupported-version links render one state card with a single action. Reports and compare links are decoded in the viewer's language and recompute when the language switch is used.
 
 ## Sharing without a backend
 
@@ -105,6 +107,8 @@ https://<host>/webrtc-diag/report#v=3&d=<compressed parameter tuple>
 
 - `report/share.ts` projects a `RunDocument` onto a compact positional tuple (`toSharedParams`): counts and verdicts needed by the rules, masked URLs, masked errors, credential presence flags, and the per-transport TURN relay traffic result. Raw addresses, STUN mappings and credentials are dropped.
 - The share page decodes and validates the tuple (`isSharedParams`), rebuilds a `RunDocument` (`fromSharedParams`) and runs the same deterministic `evaluateRules()` + `buildReport()` pipeline, so the shared view always matches the sender's run.
+- **Viewer language**: `decodeShare(fragment, viewerLocale)` replaces the stored `locale` slot with the viewer's page language before rebuilding, so a link created in Chinese opens in English on `/`, and vice versa; the findings, ids, statuses, evidence and `generatedAt` stay the same. Older `v=1` reports are shown as stored.
+- **Compare links**: a peer payload can be appended after `&peer=` (`#v=3&d=<base>&peer=v=3&d=<peer>`). `decodeShare()` decodes the base and, when the peer part matches `^v=\d+&d=[A-Za-z0-9+\-$]+$`, also the peer (never nested); a damaged peer is ignored while the base report still renders. Helpers `peerHashOf()`, `stripPeerHash()` and `compareShareHash()` build and split these fragments.
 - Constraints:
   - A realistic run (13 checks, three TURN transports) compresses to about 670 characters; the budget is 1,000 characters; see `docs/report-schema.md`.
   - The fragment version is included; `v=1` links (finished report) and `v=2` parameter links (without the relay slot) still decode, and newer versions show a "newer report" notice instead of breaking.
